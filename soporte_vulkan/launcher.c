@@ -252,6 +252,90 @@ static BOOL TokenMatchesConsoleFlag(const wchar_t *start, size_t len)
     return TRUE;
 }
 
+// Flags Vulkan que Unity solo consulta en argv (180683030), no en boot.config.
+// T21: sin command buffers secundarios (evita el crash de igvk64 en
+// vkCmdExecuteCommands) y sin reciclado de command buffers (evita reutilizar
+// listas aún en vuelo cuando la fence de presentación no es fiable).
+static const wchar_t kDefaultGameArgs[] =
+    L"-vulkan-disable-secondary-commandbuffers -disable-vulkan-command-buffer-recycling";
+
+static int WideEquals(const wchar_t *a, const wchar_t *b)
+{
+    while (*a && *b)
+    {
+        if (LowerAsciiW(*a++) != LowerAsciiW(*b++))
+            return 0;
+    }
+    return *a == 0 && *b == 0;
+}
+
+static int EnvIsTrue(const wchar_t *name)
+{
+    wchar_t value[32];
+    DWORD len = GetEnvironmentVariableW(name, value, (DWORD)(sizeof(value) / sizeof(value[0])));
+    if (len == 0 || len >= (DWORD)(sizeof(value) / sizeof(value[0])))
+        return 0;
+    wchar_t *start = value;
+    while (*start == L' ' || *start == L'\t')
+        ++start;
+    wchar_t *end = start + wcslen(start);
+    while (end > start && (end[-1] == L' ' || end[-1] == L'\t'))
+        --end;
+    *end = 0;
+    return WideEquals(start, L"1") || WideEquals(start, L"true") ||
+           WideEquals(start, L"yes") || WideEquals(start, L"on");
+}
+
+// Añade texto a una línea de argumentos con un único espacio separador.
+static void AppendArgText(wchar_t *dst, size_t cap, const wchar_t *text)
+{
+    if (!dst || !text || cap == 0)
+        return;
+    while (*text == L' ' || *text == L'\t')
+        ++text;
+    if (!*text)
+        return;
+    size_t len = wcslen(dst);
+    if (len > 0 && len + 1 < cap)
+        dst[len++] = L' ';
+    while (*text && len + 1 < cap)
+        dst[len++] = *text++;
+    dst[len] = 0;
+}
+
+// Construye los argumentos extra del hijo: defaults T21 + PCSettings.json
+// ("gameArgs", opcional) + variable de entorno LAC_GAME_ARGS (opcional).
+static void LoadExtraGameArgs(const wchar_t *folder, wchar_t *out, size_t cap)
+{
+    out[0] = 0;
+    if (!EnvIsTrue(L"LAC_NO_VK_SAFE_ARGS"))
+        AppendArgText(out, cap, kDefaultGameArgs);
+
+    wchar_t path[32768];
+    char utf8[2048];
+    if (swprintf(path, sizeof(path) / sizeof(path[0]), L"%ls\\PCSettings.json", folder) > 0 &&
+        ReadJsonString(path, "gameArgs", utf8, sizeof(utf8)))
+    {
+        wchar_t wide[2048];
+        int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide,
+                                    (int)(sizeof(wide) / sizeof(wide[0])));
+        if (n > 0)
+        {
+            wide[sizeof(wide) / sizeof(wide[0]) - 1] = 0;
+            AppendArgText(out, cap, wide);
+        }
+    }
+
+    wchar_t envArgs[2048];
+    DWORD envLen = GetEnvironmentVariableW(L"LAC_GAME_ARGS", envArgs,
+                                            (DWORD)(sizeof(envArgs) / sizeof(envArgs[0])));
+    if (envLen > 0 && envLen < (DWORD)(sizeof(envArgs) / sizeof(envArgs[0])))
+    {
+        envArgs[envLen] = 0;
+        AppendArgText(out, cap, envArgs);
+    }
+}
+
 // Copia la línea de argumentos descartando las apariciones de "-console".
 // El resto de argumentos se conserva tal cual (incluidas sus comillas).
 static wchar_t *BuildFilteredArgs(const wchar_t *args, BOOL *foundConsole)
@@ -633,6 +717,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
     if (!filteredArgs)
         return 1;
     const wchar_t *childArgs = consoleMode ? filteredArgs : p;
+    static wchar_t gameArgs[4096];
+    LoadExtraGameArgs(exe, gameArgs, sizeof(gameArgs) / sizeof(gameArgs[0]));
     BOOL ownConsole = FALSE;
     if (consoleMode && !SetupConsole(&ownConsole))
     {
@@ -685,19 +771,23 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
         ConsoleStatus(L"Cerrar esta consola no cierra el juego; el juego sigue funcionando normal.");
     }
 
-    size_t len = wcslen(game) + 2 + wcslen(childArgs) + 2;
+    size_t len = wcslen(game) + 2 + wcslen(childArgs) + wcslen(gameArgs) + 4;
     wchar_t *cmd = (wchar_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, len * sizeof(wchar_t));
     if (!cmd)
     {
         HeapFree(GetProcessHeap(), 0, filteredArgs);
         return 1;
     }
-    if (swprintf(cmd, len, L"\"%ls\"%ls", game, childArgs) < 0)
+    if (swprintf(cmd, len, L"\"%ls\"", game) < 0)
     {
         HeapFree(GetProcessHeap(), 0, cmd);
         HeapFree(GetProcessHeap(), 0, filteredArgs);
         return 1;
     }
+    AppendArgText(cmd, len, childArgs);
+    AppendArgText(cmd, len, gameArgs);
+    if (consoleMode)
+        ConsoleStatus(L"Línea de lanzamiento: %ls", cmd);
 
     STARTUPINFOW si;
     ZeroMemory(&si, sizeof(si));

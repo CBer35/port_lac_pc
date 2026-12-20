@@ -1386,3 +1386,83 @@ descritos aquí para poder reaplicarlos al actualizar UnityRecomp.
   `wait-for-present=after-script-late-update` o `force-gfx-st=1` en
   `LACGame_Data/boot.config`, actualizar driver Intel 31.0.101.2145+, y enviar
   `Player.log`/`unityrecomp_recomp.log`/`Crash_*` nuevos.
+
+## 31. Alternancia de fotogramas + crash en command buffers secundarios: flags Vulkan por argv (T21, 2026-12-20)
+
+- **Prueba en vivo de T20 (17:15–17:17)**: `Player.log` muestra arranque Vulkan
+  correcto (Intel HD 620, `InitializeOrResetSwapChain 1280x720` una vez, sin mensajes de
+  ventana posteriores), flujo normal hasta `NewTerrainRamps` → `[PlayerControl]
+  MehmarAktir Respawned.` → `[GameManager][Ad] played long enough to show ads.` →
+  `Crash!!!`. El audio funcionaba, pero la imagen alternaba entre el fotograma anterior y
+  el actual y persistían bugs gráficos. El timeout de presentación de 2000 ms evitó el
+  cuelgue infinito, pero **no** era la causa raíz de la alternancia.
+- **Volcado `Crash_2026-12-20_211734357`** (`crash.dmp` 279.717 B):
+  `igvk64+0x5BC9E3` ← `igvk64+0x56A9D7` ← `UnityPlayer+0x88CF66` (justo tras
+  `call vkCmdExecuteCommands`) ← `UnityPlayer+0x88CB03` ← `+0x88E82E` ← `+0x8878D6` ←
+  `+0x885695` ← `+0x8863D4` ← `+0x886168` ← `+0x5C8D27` ← `+0x5C8D6B` ← `+0x5C9E0A` ←
+  `+0x5AC147` ← `+0x5AC272` ← `+0x7FBBA8` ← `+0x7FE0DD` ← `+0x800D80` ← `+0x800FCB` ←
+  `LACGame+0x11F6` ← `KERNEL32` ← `ntdll`. Instrucciones del fallo:
+  `igvk64+0x5bc9d5: mov 0x8af0(%r14),%rdx` (r14=`0x36d2d5018`, rdx=0) y
+  `igvk64+0x5bc9e3: xor 0x4(%rdx),%rcx` → puntero interno nulo del driver Intel
+  `igvk64.dll` 31.0.101.2134 al ejecutar command buffers secundarios desde Unity.
+  Módulos de terceros cargados en el proceso del juego: OBS `graphics-hook64.dll`,
+  TikTok `game_detour_64.dll` y RTSS `RTSSVkLayer64.dll`.
+- **Análisis de `UnityPlayer.dll` (Unity 6000.3.18f1)**:
+  - `180682db0(argc, argv)` guarda `argc` en `0x1821da138` y `argv` en `0x1821dc148`;
+    `180683030(key)` (comparación case-insensitive, acepta `-clave`/`--clave`) recorre
+    **solo** ese `argv` global. `boot.config` se carga y fusiona en otro mapa
+    (`0x1821d85a8`) mediante `1808001b0+` → `1812ac920`/`1812ac680`/`1812ac410`; por eso
+    estas dos claves **no** funcionan en `boot.config`, sí en la línea de comandos del
+    proceso hijo.
+  - `1808de28b`: `[rdi+0x890] = !180683030("vulkan-disable-secondary-commandbuffers")`
+    (cadena en `0x181dfec50`); por defecto los command buffers secundarios están
+    habilitados y el flag los desactiva (Unity graba en command buffers primarios y no
+    llama a `vkCmdExecuteCommands`).
+  - `1808de406`: `[rdi+0x8a6] = (!180683030("disable-vulkan-command-buffer-recycling")
+    && [[0x1821c1a50]+0x296]!=0)` (cadena en `0x181dfec28`); el flag desactiva el
+    reciclado de command buffers, que con la fence de presentación del driver Intel poco
+    fiable podía reutilizar listas aún en vuelo y reejecutar el frame anterior (imagen
+    que alterna entre el frame anterior y el actual).
+  - Descartado `force-vulkan-onscreen-swapchain` (`0x181dfde98`): es un `NamedOption`
+    estático en `0x182142d38` (`{clave, mapa 0x1821d85a8, default false}`, inicializado en
+    `180033680`) que solo se lee en `1808b89d1` (`180500e20`) para validar la clave XR
+    `xr-use-vulkan-offscreen-swapchain-no-main-display-buffer` (`0x181d9c998`); no es un
+    selector del swapchain de escritorio.
+  - `wait-for-present` (`180701500–1807016dc`), `vulkanNumSwapchainBuffers` (`0x181ef9960`),
+    `vulkanEnableLateAcquireNextImage` (`0x181ef9a88`) y `useFlipModelSwapchain`
+    (`0x181ef9f58`) se leen del mapa fusionado, pero no se cambiaron sin evidencia.
+- **Corrección (`soporte_vulkan/launcher.c`)**: el lanzador añade **siempre** a la línea
+  de comandos de `LACGame.exe`:
+  `-vulkan-disable-secondary-commandbuffers -disable-vulkan-command-buffer-recycling`
+  (mantiene los argumentos del usuario, quita `-console` como antes y ahora separa
+  correctamente con espacio).
+  - Opciones sin recompilar: `"gameArgs": "..."` en `PCSettings.json` (se añade),
+    `LAC_GAME_ARGS=...` (se añade), `LAC_NO_VK_SAFE_ARGS=1` (no añade los flags por
+    defecto) y `VK_LOADER_LAYERS_DISABLE=~all~` (evita capas Vulkan implícitas de
+    terceros como RTSS con el `vulkan-1.dll` incluido; los hooks por DLL de OBS/TikTok
+    requieren cerrarlos). En modo `-console` se muestra `[estado] Línea de lanzamiento:
+    ...`.
+  - Verificado con un `LACGame.exe` de prueba (`logs/launcher_test`, no es el juego) que
+    escribe su `GetCommandLineW`: por defecto, argumentos del usuario, `gameArgs` JSON,
+    `LAC_GAME_ARGS`, `LAC_NO_VK_SAFE_ARGS` y `-console -foo "bar baz"` generan la línea
+    esperada con los flags al final. `LAC.exe` recompilado con
+    `soporte_vulkan/build_launcher.cmd`: 171.520 B, SHA1
+    `5f16643a91df59e5d1cd842a8a1c2683c0ef7851`; copiado a `dist/LosAngelesCrimes-PC/` y
+    `UnityRecomp/run/LAC/`.
+  - No se tocó `pc_input.cpp`, Rust ni `UnityPlayer.dll` (se mantiene el timeout de
+    presentación de 2000 ms como red de seguridad contra el cuelgue infinito de
+    `vkWaitForFences`; `GameAssembly.dll` 164.846.080 B SHA1
+    `4c35bd3e68dce52f8de26ab80a389b6aed703d0c`, `lac_windowing.dll` 106.496 B SHA1
+    `797cbde02eab08ab10d969e2544e579e28ca1615`, `UnityPlayer.dll` SHA1
+    `0b2f733133a8fbb9f5cd0a5a6454c487f03c31ff`).
+- **Entrega**: `dist/LosAngelesCrimes-PC/` limpio (`userdata/`, `unityrecomp_recomp.log`
+  y `unityrecomp_stderr.log` de la prueba 17:15 eliminados); `dist/LosAngelesCrimes-PC.zip`
+  regenerado: 1.023.004.827 B, 689 entradas, SHA1
+  `a8f765421a80ec6aeef8fd523a16bc4fea144de1`, SHA256
+  `fbf3bf7611586862c1804812d76a42ea99edb9cac1ae1af66efb5bd531f3c55b`; `unzip -tq` sin
+  errores (`logs/zip_t21.log`, `logs/unzip_t21.log`). **Sin prueba en vivo**: cerrar
+  OBS/TikTok LIVE/RTSS, usar el ZIP nuevo y probar partida normal (incluido mapa de las
+  rampas) un buen rato; opcional `LAC.exe -console` para ver la línea de lanzamiento y
+  `set VK_LOADER_LAYERS_DISABLE=~all~` antes de lanzar. Si empeorara, probar
+  `set LAC_NO_VK_SAFE_ARGS=1` y enviar `Player.log`, `unityrecomp_recomp.log` y
+  `Crashes` nuevos.

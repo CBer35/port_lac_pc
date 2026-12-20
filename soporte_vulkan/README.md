@@ -10,6 +10,10 @@ hardware utilizable, sin cambiar el backend en equipos que sí la tienen.
   variable) y arranca `LACGame.exe` con el mismo directorio de trabajo y
   argumentos. Compilar con `build_launcher.cmd` (MSYS2 UCRT64, icono `LAC.ico`).
   Con `-console` muestra los logs del juego y del port en tiempo real (ver más abajo).
+  Desde T21 añade siempre a la línea de comandos del hijo los flags Vulkan
+  `-vulkan-disable-secondary-commandbuffers` y
+  `-disable-vulkan-command-buffer-recycling` (ver más abajo); se pueden ampliar
+  con `"gameArgs"` en `PCSettings.json` o la variable `LAC_GAME_ARGS`.
 - `LAC.ico`: icono extraído del `LAC.exe` original con `make_ico_from_exe.py`.
 - `patch_unityplayer.py`: cambia la tabla de preferencia de tipos de
   dispositivo Vulkan de `UnityPlayer.dll` (Unity 6000.3.18f1, offset
@@ -74,6 +78,41 @@ desde el principio (si están en uso, se empieza desde el final actual). Si la
 consola es una ventana nueva creada por el lanzador, al terminar el juego espera
 a pulsar Enter; si se ejecutó desde una consola existente, termina y devuelve el
 control.
+
+## Flags Vulkan de estabilidad (T21)
+
+Unity 6000.3.18f1 solo consulta estas opciones en el `argv` global del proceso
+(`UnityPlayer.dll` RVA `0x180683030`), **no** en `boot.config`; por eso las añade
+`LAC.exe` al lanzar `LACGame.exe`:
+
+- `-vulkan-disable-secondary-commandbuffers`: Unity deja de grabar en command
+  buffers secundarios y no llama a `vkCmdExecuteCommands`. Evita el crash del
+  driver Intel `igvk64` 31.0.101.2134 en `igvk64+0x5BC9E3` (puntero interno nulo
+  `[r14+0x8af0]`) al ejecutar command buffers secundarios durante la partida.
+- `-disable-vulkan-command-buffer-recycling`: Unity no recicla/reutiliza command
+  buffers; con la fence de presentación del driver Intel poco fiable, reutilizar
+  listas aún en vuelo podía reejecutar el frame anterior (imagen que alterna
+  entre el frame anterior y el actual, texturas corruptas).
+
+Opciones de prueba sin recompilar:
+
+- `PCSettings.json`: `"gameArgs": "-flag1 -flag2"` (se añade a los flags por
+  defecto y a los argumentos que reciba `LAC.exe`).
+- `set LAC_GAME_ARGS=-flag1 -flag2` antes de lanzar `LAC.exe`: se añade al final.
+- `set LAC_NO_VK_SAFE_ARGS=1`: no añade los dos flags por defecto (para comparar
+  comportamiento); se puede combinar con `LAC_GAME_ARGS`.
+- `set VK_LOADER_LAYERS_DISABLE=~all~`: el `vulkan-1.dll` incluido lo soporta;
+  evita que el loader cargue capas implícitas de terceros (p. ej.
+  `RTSSVkLayer64.dll`) en el proceso del juego. No desactiva hooks inyectados por
+  DLL (OBS `graphics-hook64.dll`, TikTok `game_detour_64.dll`), así que para la
+  prueba conviene además cerrar OBS, TikTok LIVE y RTSS.
+- Con `-console`, la primera línea `[estado] Línea de lanzamiento: ...` muestra la
+  línea de comandos exacta con la que se inició `LACGame.exe`.
+
+Los flags son reversibles: si algún caso empeorara, `LAC_NO_VK_SAFE_ARGS=1`
+restaura el comportamiento anterior sin tocar el ZIP. `UnityPlayer.dll` mantiene
+el timeout de presentación de 2000 ms como red de seguridad contra el cuelgue
+infinito de `vkWaitForFences`.
 
 ## Cómo regenerar
 

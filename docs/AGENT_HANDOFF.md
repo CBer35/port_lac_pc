@@ -1,7 +1,7 @@
 # Handoff para un agente nuevo — Port nativo de Los Angeles Crimes (LAC) a Windows x64
 
-> Última actualización: 2026-12-19 (sesión 9: eliminación completa de anuncios solo en la
-> versión PC, `LAC.exe -console` y nueva entrega dist/ZIP).
+> Última actualización: 2026-12-20 (sesión 14: T21, flags Vulkan por argv en el lanzador;
+> ver §4n). Las sesiones 12–13 (T16–T20) están en §4l y §4m.
 > Si algo no coincide con el estado real de los archivos, prevalece el estado de
 > los archivos y `docs/BITACORA.md`.
 > Las secciones 4–4h describen el historial de las sesiones 1–8; para el estado
@@ -1052,3 +1052,71 @@ Notas de invocación:
      (31.0.101.2145+) y enviar `Player.log` (`%USERPROFILE%\AppData\LocalLow\Unknown
      Vendor\Unknown Unity Application\Player.log`), `unityrecomp_recomp.log` de la carpeta
      del juego y cualquier `Crash_*` nuevo. Ver `docs/PATCHES.md` §30.
+
+## 4n. Estado actual (sesión 14, 2026-12-20: T21, flags Vulkan por argv + crash `vkCmdExecuteCommands`)
+
+- **Prueba en vivo de T20 (17:15–17:17, sin éxito)**: con el timeout de presentación a
+  2000 ms el audio funciona, pero la imagen sigue alternando entre el fotograma anterior
+  y el actual, hay bugs gráficos y a los ~2 min la partida cae con `Crash!!!`; último log
+  `[GameManager][Ad] played long enough to show ads.`. `Player.log`: arranque Vulkan
+  correcto (Intel HD 620, `InitializeOrResetSwapChain 1280x720` una vez, sin mensajes de
+  ventana posteriores). Volcado `Crash_2026-12-20_211734357` (17:17:34, `crash.dmp`
+  279.717 B): `igvk64+0x5BC9E3` ← `igvk64+0x56A9D7` ← `UnityPlayer+0x88CF66` (tras
+  `call vkCmdExecuteCommands`) ← … ← `LACGame+0x11F6` ← `KERNEL32` ← `ntdll`;
+  `igvk64+0x5bc9d5: mov 0x8af0(%r14),%rdx` (r14=`0x36d2d5018`, rdx=0),
+  `igvk64+0x5bc9e3: xor 0x4(%rdx),%rcx` → puntero interno nulo del driver Intel
+  31.0.101.2134 al ejecutar command buffers secundarios. Módulos de terceros cargados en
+  el proceso: OBS `graphics-hook64.dll`, TikTok `game_detour_64.dll`, RTSS
+  `RTSSVkLayer64.dll`.
+- **Análisis de `UnityPlayer.dll` (confirmado)**: `180683030("clave")` recorre **solo**
+  el `argv` global (`0x1821da138`/`0x1821dc148`, guardado por `180682db0`), no el mapa de
+  `boot.config` (`0x1821d85a8`, cargado por `1808001b0+` → `1812ac920`/`1812ac680`/
+  `1812ac410`). `1808de28b` fija `[rdi+0x890] =
+  !180683030("vulkan-disable-secondary-commandbuffers")` (cadena `0x181dfec50`) y
+  `1808de406` fija `[rdi+0x8a6] = (!180683030("disable-vulkan-command-buffer-recycling")
+  && [[0x1821c1a50]+0x296]!=0)` (cadena `0x181dfec28`): ambos flags deben ir en la línea
+  de comandos del hijo. `force-vulkan-onscreen-swapchain` (`0x181dfde98`) es un
+  `NamedOption` en `0x182142d38` que solo se consulta en `1808b89d1` para validar la clave
+  XR `xr-use-vulkan-offscreen-swapchain-no-main-display-buffer` (`0x181d9c998`); no
+  controla el swapchain de escritorio.
+- **T21 implementado (`soporte_vulkan/launcher.c`)**: `LoadExtraGameArgs` añade siempre a
+  la línea de comandos de `LACGame.exe` `-vulkan-disable-secondary-commandbuffers`
+  (evita `vkCmdExecuteCommands`/crash del driver) y
+  `-disable-vulkan-command-buffer-recycling` (evita reutilizar listas del frame anterior
+  aún en vuelo → alternancia). Extensible sin recompilar: `"gameArgs"` en
+  `PCSettings.json`, `LAC_GAME_ARGS=...`, y `LAC_NO_VK_SAFE_ARGS=1` para quitar los flags
+  por defecto. Corregido de paso el espacio que faltaba tras el exe en modo `-console`
+  con argumentos extra (`AppendArgText`); en `-console` se imprime `[estado] Línea de
+  lanzamiento: ...`. Verificado con un `LACGame.exe` de prueba que escribe su
+  `GetCommandLineW` (no se ejecutó el juego): casos por defecto, argumentos del usuario,
+  `gameArgs` JSON, `LAC_GAME_ARGS`, `LAC_NO_VK_SAFE_ARGS` y `-console -foo "bar baz"`.
+- **Build/entrega**: `LAC.exe` recompilado con `soporte_vulkan/build_launcher.cmd`:
+  171.520 B SHA1 `5f16643a91df59e5d1cd842a8a1c2683c0ef7851`; copiado a
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Sin rebuild de Rust/glue: no se
+  tocó `pc_input.cpp`, `lac_windowing.dll` (SHA1 `797cbde02eab08ab10d969e2544e579e28ca1615`),
+  `GameAssembly.dll` (SHA1 `4c35bd3e68dce52f8de26ab80a389b6aed703d0c`) ni `UnityPlayer.dll`
+  (SHA1 `0b2f733133a8fbb9f5cd0a5a6454c487f03c31ff`, timeout 2000 ms mantenido como red de
+  seguridad). `dist/LosAngelesCrimes-PC/` limpio de `userdata/` y logs de la prueba
+  17:15; `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.004.827 B, 689 entradas, SHA1
+  `a8f765421a80ec6aeef8fd523a16bc4fea144de1`, SHA256
+  `fbf3bf7611586862c1804812d76a42ea99edb9cac1ae1af66efb5bd531f3c55b`; `unzip -tq` sin
+  errores (`logs/zip_t21.log`, `logs/unzip_t21.log`). **Sin prueba en vivo.**
+- **Instrucciones de prueba para el usuario**:
+  1. Cerrar OBS, TikTok LIVE, RTSS y overlays Vulkan; usar solo el ZIP nuevo
+     (`dist\LosAngelesCrimes-PC\LAC.exe`; no copiar solo el exe: debe ir con el resto de
+     archivos del ZIP). Opcional: `set VK_LOADER_LAYERS_DISABLE=~all~` en la consola antes
+     de lanzar para que el loader Vulkan no cargue capas implícitas de terceros (RTSS).
+  2. Lanzar `dist\LosAngelesCrimes-PC\LAC.exe` (opcional `LAC.exe -console`; la línea
+     `[estado] Línea de lanzamiento: ...` debe terminar en
+     `-vulkan-disable-secondary-commandbuffers -disable-vulkan-command-buffer-recycling`).
+  3. Jugar partida normal un buen rato (menú → mapa, mapa de las rampas, combate,
+     vehículos): la imagen no debe alternar entre el frame anterior y el actual, ni
+     corromperse texturas, ni aparecer `Crash!!!`/`igvk64`.
+  4. Si el fallo persistiera: probar `set LAC_NO_VK_SAFE_ARGS=1` (comparar) y enviar
+     `Player.log` (`%USERPROFILE%\AppData\LocalLow\Unknown Vendor\Unknown Unity
+     Application\Player.log`), el `Crash_*` nuevo (`%USERPROFILE%\AppData\Local\Temp\
+     Unknown Vendor\Unknown Unity Application\Crashes\`), `unityrecomp_recomp.log`,
+     `unityrecomp_stderr.log` y la línea de lanzamiento de `-console`. Alternativas aún
+     no aplicadas: `wait-for-present=after-script-late-update` o `force-gfx-st=1` en
+     `LACGame_Data/boot.config`, actualizar driver Intel 31.0.101.2145+.
+  Detalle en `docs/PATCHES.md` §31 y `docs/BITACORA.md` sesión 14.

@@ -17,12 +17,15 @@ otra persona pueda continuar el trabajo.
   F11 a pantalla completa real, minimizar/maximizar/restaurar/cerrar, entrada
   teclado/ratón, controles de helicóptero, HUD/editor de mapas, ventana sin
   recrear swapchain en tormenta.
-- **En curso (T21)**: parpadeo/alternancia de fotograma anterior y actual con
-  audio funcionando, bugs gráficos persistentes y `Crash!!!` en `igvk64.dll`
-  (`+0x5BC9E3`, ejecutando command buffers secundarios desde Unity). El timeout
-  de presentación de 2 s (T20) no resolvió el fallo. Ver
-  `docs/TODO_BUGS_2026-12-19.md`, `docs/PATCHES.md` y
-  `soporte_vulkan/README.md`.
+- **Aplicado (T21, pendiente de prueba en vivo)**: parpadeo/alternancia entre el
+  fotograma anterior y el actual con audio funcionando, bugs gráficos persistentes
+  y `Crash!!!` en `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers
+  secundarios desde Unity). El timeout de presentación de 2 s (T20) no resolvió el
+  fallo. `LAC.exe` (`soporte_vulkan/launcher.c`) añade ahora a la línea de
+  comandos de `LACGame.exe` `-vulkan-disable-secondary-commandbuffers` y
+  `-disable-vulkan-command-buffer-recycling` (Unity solo los lee de `argv`, no de
+  `boot.config`). Ver `docs/TODO_BUGS_2026-12-19.md` (T20/T21), `docs/PATCHES.md`
+  §30–§31 y `soporte_vulkan/README.md`.
 - **Pendiente de prueba en vivo del usuario** tras cada cambio; este repo se
   mantiene sin ejecutar el juego en la PC de desarrollo.
 

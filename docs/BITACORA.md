@@ -1050,3 +1050,63 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   `docs/AGENT_HANDOFF.md` §4m y `soporte_vulkan/README.md`.
 - **Sin prueba en vivo** (instrucción): el usuario debe probar el ZIP nuevo con OBS/
   TikTok/RTSS cerrados y enviar logs si el parpadeo persistiera.
+
+## 2026-12-20 — Sesión 14: flags Vulkan por argv y crash en command buffers secundarios (T21)
+
+- **Prueba en vivo de T20 (17:15–17:17, fallida)**: `Player.log` con arranque Vulkan
+  correcto (Intel HD 620, `InitializeOrResetSwapChain 1280x720` una vez, sin mensajes de
+  ventana posteriores), flujo normal hasta `NewTerrainRamps` → `[PlayerControl]
+  MehmarAktir Respawned.` → `[GameManager][Ad] played long enough to show ads.` →
+  `Crash!!!`. El audio funcionaba, pero la imagen seguía alternando entre el fotograma
+  anterior y el actual y persistían bugs gráficos: el timeout de presentación de 2000 ms
+  evitó el cuelgue infinito, pero no era la causa raíz.
+- **Volcado `Crash_2026-12-20_211734357`** (`crash.dmp` 279.717 B):
+  `igvk64+0x5BC9E3` ← `igvk64+0x56A9D7` ← `UnityPlayer+0x88CF66` (tras
+  `call vkCmdExecuteCommands`) ← … ← `LACGame+0x11F6`. En `igvk64+0x5bc9d5:
+  mov 0x8af0(%r14),%rdx` (r14=`0x36d2d5018`, rdx=0) y `igvk64+0x5bc9e3:
+  xor 0x4(%rdx),%rcx`: puntero interno nulo del driver Intel 31.0.101.2134 al ejecutar
+  command buffers secundarios desde Unity. Módulos de terceros cargados en el proceso:
+  OBS `graphics-hook64.dll`, TikTok `game_detour_64.dll` y RTSS `RTSSVkLayer64.dll`.
+- **Análisis de `UnityPlayer.dll`**: `180683030("clave")` recorre **solo** el `argv`
+  global (`0x1821da138`/`0x1821dc148`, guardado por `180682db0`), no el mapa de
+  `boot.config` (`0x1821d85a8`, cargado por `1808001b0+`). `1808de28b` fija
+  `[rdi+0x890] = !180683030("vulkan-disable-secondary-commandbuffers")` (cadena
+  `0x181dfec50`) y `1808de406` fija `[rdi+0x8a6] =
+  (!180683030("disable-vulkan-command-buffer-recycling") && [[0x1821c1a50]+0x296]!=0)`
+  (cadena `0x181dfec28`): por defecto Unity usa command buffers secundarios y los
+  recicla; ambos flags deben ir en la línea de comandos del proceso hijo.
+  `force-vulkan-onscreen-swapchain` (`0x181dfde98`, `NamedOption` en `0x182142d38`) solo
+  se lee en `1808b89d1` para validar la clave XR
+  `xr-use-vulkan-offscreen-swapchain-no-main-display-buffer`; no controla el swapchain de
+  escritorio y se descartó.
+- **Corrección (`soporte_vulkan/launcher.c`)**: el lanzador añade siempre a
+  `LACGame.exe` `-vulkan-disable-secondary-commandbuffers` (evita
+  `vkCmdExecuteCommands`/crash del driver) y `-disable-vulkan-command-buffer-recycling`
+  (evita reutilizar listas del frame anterior aún en vuelo → alternancia). Extensible sin
+  recompilar con `"gameArgs"` en `PCSettings.json`, `LAC_GAME_ARGS=...` y
+  `LAC_NO_VK_SAFE_ARGS=1` (quita los flags por defecto). Corregido el espacio que faltaba
+  tras el exe en modo `-console` con argumentos extra; en `-console` se imprime
+  `[estado] Línea de lanzamiento: ...`. Verificado con un `LACGame.exe` de prueba que
+  escribe su `GetCommandLineW` (`logs/launcher_test`, eliminado después; no se ejecutó el
+  juego) en los casos por defecto, argumentos del usuario, `gameArgs` JSON,
+  `LAC_GAME_ARGS`, `LAC_NO_VK_SAFE_ARGS` y `-console -foo "bar baz"`.
+- **Build/entrega**: `soporte_vulkan/build_launcher.cmd` OK; `LAC.exe` 171.520 B SHA1
+  `5f16643a91df59e5d1cd842a8a1c2683c0ef7851`, copiado a `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`. Sin rebuild de Rust/glue: no se tocó `pc_input.cpp`,
+  `lac_windowing.dll` (SHA1 `797cbde02eab08ab10d969e2544e579e28ca1615`),
+  `GameAssembly.dll` (164.846.080 B SHA1 `4c35bd3e68dce52f8de26ab80a389b6aed703d0c`) ni
+  `UnityPlayer.dll` (SHA1 `0b2f733133a8fbb9f5cd0a5a6454c487f03c31ff`, timeout de 2000 ms
+  mantenido como red de seguridad). `dist/LosAngelesCrimes-PC/` limpio (`userdata/`,
+  `unityrecomp_recomp.log`, `unityrecomp_stderr.log` de la prueba 17:15 eliminados);
+  `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.004.827 B, 689 entradas, SHA1
+  `a8f765421a80ec6aeef8fd523a16bc4fea144de1`, SHA256
+  `fbf3bf7611586862c1804812d76a42ea99edb9cac1ae1af66efb5bd531f3c55b`; `unzip -tq` sin
+  errores (`logs/zip_t21.log`, `logs/unzip_t21.log`); `LAC.exe` dentro del ZIP con SHA1
+  `5f16643a91df59e5d1cd842a8a1c2683c0ef7851`. Documentado en `docs/PATCHES.md` §31,
+  `docs/TODO_BUGS_2026-12-19.md` (T20/T21), `docs/AGENT_HANDOFF.md` §4n y
+  `soporte_vulkan/README.md`.
+- **Sin prueba en vivo** (instrucción): el usuario debe cerrar OBS/TikTok LIVE/RTSS, usar
+  el ZIP nuevo y probar partida normal (incluido mapa de las rampas) un buen rato. Opcional:
+  `set VK_LOADER_LAYERS_DISABLE=~all~` antes de lanzar y `LAC.exe -console` para ver la
+  línea de lanzamiento. Si empeorara, `set LAC_NO_VK_SAFE_ARGS=1`; enviar `Player.log`,
+  `unityrecomp_recomp.log`, `unityrecomp_stderr.log` y `Crashes` nuevos si persiste.
