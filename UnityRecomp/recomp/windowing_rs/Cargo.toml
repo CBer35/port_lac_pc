@@ -1,0 +1,17 @@
+[package]
+name = "lac_windowing"
+version = "0.1.0"
+edition = "2021"
+description = "Robust Win32 window host for the Los Angeles Crimes PC port (subclass, fullscreen, resize debounce, minimize/maximize/close)."
+
+[lib]
+name = "lac_windowing"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false

@@ -1,0 +1,21 @@
+Componentes de terceros incluidos para compatibilidad con equipos sin Vulkan hardware
+=====================================================================================
+
+Este paquete incluye, sin modificar su código salvo el empaquetado, los siguientes
+componentes de código abierto bajo la licencia Apache 2.0:
+
+- SwiftShader (vk_swiftshader.dll y vk_swiftshader_icd.json):
+  implementación de Vulkan por CPU. Copyright The SwiftShader Authors.
+  https://github.com/google/swiftshader
+
+- Vulkan Loader (vulkan-1.dll): cargador de Khronos.
+  Copyright 2016-2024 The Khronos Group Inc.
+  https://github.com/KhronosGroup/Vulkan-Loader
+
+El motor del juego (UnityPlayer.dll) se distribuye con una tabla de preferencia de
+dispositivos Vulkan ligeramente ajustada para permitir dispositivos de tipo CPU
+(SwiftShader) cuando no hay GPU Vulkan disponible; el resto del archivo no cambia.
+
+Texto completo de la licencia Apache 2.0:
+=====================================================================================
+
