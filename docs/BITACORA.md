@@ -1534,3 +1534,11 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   Windows (p. ej. `env.cmd`).
 - **Sin cambios de código, binarios, `dist/` ni ZIP.** Repo
   `port_lac_pc_repo` sincronizado con commit+push a `main`.
+
+## 2026-12-21 — Sesión 22: T28 disparo desde vehículo con clic izquierdo
+
+- **Petición**: «Haz los cambios en la carpeta dist, pero todavía no armes el zip, solo la carpeta con el control para disparar en el vehiculo como te lo pedi».
+- **Cambios**: `UnityRecomp/recomp/winbuild/pc_input.cpp`: pila de métodos (`PushCurrentMethod`/`PopCurrentMethod`/`InPlayerWeaponUpdate`), gates de `DrivingActive()` exceptuados dentro de `PlayerWeapon::Update` (stock y nativeInput) para que `PS4_R2`/`PS4_L2` ejecuten el disparo/apuntado real sin que los controles del vehículo lean clics como acelerador/freno, y `GetButton("Q")` (arma de asiento) alimentado por clic izquierdo/melee solo dentro de `PlayerWeapon::Update`. Teléfono, F3/override y rueda de armas mantienen prioridad.
+- **Build y entrega**: `cmd.exe /c 'dur.bat build LAC'` OK (`logs/build_lac_vehicle_fire.log`); `GameAssembly.dll` 164.848.128 B SHA1 `69dd9568fa03f6d143057bc319da1861dcb8deb4`, PDB SHA1 `d85efb2a774db4d4973649568159e6dca383f76e`; copiados a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. `dist/LosAngelesCrimes-PC/PCSettings.json` stock 772 B SHA1 `68be337d3c8663d4fd1c069b32151e0ce3cda0f4`. **Sin ZIP** (no existe `dist/LosAngelesCrimes-PC.zip`).
+- **Validación**: el usuario probó en vivo y confirmó «Listo, ya se puede disparar desde el auto. Ya lo hiciste, bien». La prueba automática en carpeta aislada stock se interrumpió al pedirlo el usuario y no llegó a verificar el disparo; nativeInput aislado no se probó en vivo; procesos de prueba cerrados sin restos.
+- **Instrucción del usuario**: «para la próxima no lo pruebes tú, dime para probarlo, y te digo si funcionó o no». Documentado en `docs/PATCHES.md` §39, `docs/TODO_BUGS_2026-12-19.md` T28, `docs/AGENT_HANDOFF.md` §4v, `soporte_vulkan/README.md` y `README.md` del repo; repo `port_lac_pc_repo` sincronizado con commit+push.

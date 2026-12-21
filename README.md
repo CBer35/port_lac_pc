@@ -52,6 +52,17 @@ otra persona pueda continuar el trabajo.
   `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Capturas reales de la
   UI en es/en/pt, combo de API y harness `test_config.exe` OK. Detalle en
   `docs/PATCHES.md` §37 y `docs/AGENT_HANDOFF.md` §4t.
+- **T28 (2026-12-21, confirmado en vivo por el usuario)**: disparo desde
+  vehículo con clic izquierdo. En `pc_input.cpp` los gates de `DrivingActive()`
+  se exceptúan dentro de `PlayerWeapon::Update` (disparo/apuntado real con
+  `PS4_R2`/`PS4_L2`) y `GetButton("Q")` del arma de asiento se mapea a clic
+  izquierdo/melee solo dentro de ese método; los controles del vehículo siguen
+  sin leer clics como acelerador/freno. `GameAssembly.dll` SHA1
+  `69dd9568fa03f6d143057bc319da1861dcb8deb4` en `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`; `PCSettings.json` stock SHA1
+  `68be337d3c8663d4fd1c069b32151e0ce3cda0f4`; **sin ZIP**. Regla del usuario:
+  no lanzar el juego en pruebas propias; pedirle que pruebe y reporte. Detalle
+  en `docs/PATCHES.md` §39 y `docs/AGENT_HANDOFF.md` §4v.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
   `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:

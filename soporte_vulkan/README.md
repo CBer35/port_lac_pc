@@ -393,3 +393,20 @@ vuelve a copiar el player desde la plantilla de Unity.
   usa esos ICD solo; el lanzador no pisa `VK_ADD_DRIVER_FILES` si ya existe.
 - Ejecutar `LACGame.exe` directamente se salta el lanzador y no añade
   SwiftShader ni `GALLIUM_DRIVER`.
+
+## Entrada de juego: disparo desde vehículo (T28, 2026-12-21)
+
+- `pc_input.cpp` (stock/custom y `nativeInput`) exceptúa los gates de
+  `DrivingActive()` dentro de `PlayerWeapon::Update`: `PS4_R2`/`PS4_L2`
+  (clic izquierdo/derecho) ejecutan el disparo/apuntado real también dentro
+  del vehículo, y `GetButton("Q")` del arma de asiento se alimenta del clic
+  izquierdo/melee solo en ese método. Los controles del vehículo siguen sin
+  leer clics como acelerador/freno.
+- `dist/LosAngelesCrimes-PC/GameAssembly.dll` y `UnityRecomp/run/LAC/`
+  actualizados a SHA1 `69dd9568fa03f6d143057bc319da1861dcb8deb4` (rebuild
+  mínimo `logs/build_lac_vehicle_fire.log`); sin cambios en `LAC.exe`,
+  `lac_windowing.dll`, `UnityPlayer.dll` ni `PCSettings.json`. **Sin ZIP**.
+- Confirmado en vivo por el usuario el 2026-12-21 («Listo, ya se puede disparar
+  desde el auto»). Instrucción vigente: no lanzar el juego en pruebas propias;
+  pedir al usuario que pruebe y reporte. Detalle en `docs/PATCHES.md` §39 y
+  `docs/AGENT_HANDOFF.md` §4v.
