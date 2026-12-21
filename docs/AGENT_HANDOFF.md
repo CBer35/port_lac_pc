@@ -1275,5 +1275,15 @@ Notas de invocación:
   `0c5cb2614c573307d2174c0a8b3a1b23b168a963b5bf8a89aa869310348cd169`;
   `unzip -tq` sin errores (`logs/unzip_t23.log`, `logs/zip_t23_list.txt`); sin
   `userdata/` ni `*.log`; `LAC.exe` dentro del ZIP con el mismo SHA1.
+### Regla de empaquetado vigente (2026-12-20, instrucción del usuario)
+
+- **NO regenerar ni comprimir `dist/LosAngelesCrimes-PC.zip`** hasta que el
+  usuario determine que hay una versión estable. El entregable de prueba es
+  solo la carpeta `dist/LosAngelesCrimes-PC/` con el ejecutable y los archivos
+  actualizados (`LAC.exe` nuevo en `dist/LosAngelesCrimes-PC/`).
+- El ZIP T23 generado antes de esta instrucción se eliminó para que la carpeta
+  sea la única fuente de verdad; no hay ZIP distribuible mientras la versión
+  siga sin validarse como estable. Cuando el usuario lo indique, regenerar el
+  ZIP desde `dist/LosAngelesCrimes-PC/` limpio (sin `userdata/` ni logs).
 - Repo `port_lac_pc_repo` sincronizado con `soporte_vulkan/`, `docs/` y
   `README.md` actualizados; commit y push a `main`.

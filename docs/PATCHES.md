@@ -1515,9 +1515,14 @@ Objetivo: que el usuario pueda cambiar todo lo habitual sin editar
   nuevo (207.872 B, SHA1 `139b7c68bf0075accbb203835df6846f2c5b9f28`, igual en
   `UnityRecomp/run/LAC/LAC.exe`) y `PCSettings.json` con
   `"graphicsApi": "vulkan"` (SHA1 `22ca982dde4c9a16aadececd4b65b1ef0fa9d85e`).
-- `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.021.056 B, 689 archivos,
+- `dist/LosAngelesCrimes-PC.zip` regenerado al cerrar T23: 1.023.021.056 B, 689 archivos,
   SHA1 `4c0076f6aeb2ae9ab6c9db25bfdc5f2be1074e64`, SHA256
   `0c5cb2614c573307d2174c0a8b3a1b23b168a963b5bf8a89aa869310348cd169`;
   `unzip -tq` sin errores (`logs/unzip_t23.log`, `logs/zip_t23_list.txt`), sin
   `userdata/` ni `*.log`, `LAC.exe` dentro del ZIP con SHA1
   `139b7c68bf0075accbb203835df6846f2c5b9f28`.
+- **Instrucción posterior del usuario (2026-12-20)**: no volver a comprimir la
+  dist hasta que el usuario determine una versión estable; dejar solo la
+  carpeta `dist/LosAngelesCrimes-PC/` con el ejecutable. El ZIP T23 se eliminó
+  para que no quede un paquete obsoleto; el ZIP solo se regenerará cuando el
+  usuario lo autorice con una versión estable.

@@ -92,9 +92,12 @@ En `dist/LosAngelesCrimes-PC/`:
 - `LICENCIAS-TERCEROS.txt`.
 
 La carpeta `userdata/` no se distribuye: la crea el juego al arrancar (datos de
-usuario y almacenamiento Android privado). El ZIP distribuible es
-`dist/LosAngelesCrimes-PC.zip`; para publicar cambios, regenerarlo después de
-cualquier modificación en `dist/LosAngelesCrimes-PC/`.
+usuario y almacenamiento Android privado). **Entregable de prueba actual
+(2026-12-20): solo la carpeta `dist/LosAngelesCrimes-PC/` con el ejecutable
+actualizado**; no regenerar ni comprimir `dist/LosAngelesCrimes-PC.zip` hasta
+que el usuario determine una versión estable. El ZIP T23 se eliminó para no
+dejar un paquete obsoleto; cuando el usuario lo autorice, regenerarlo desde la
+carpeta limpia (sin `userdata/` ni logs).
 
 ## Modo consola (`-console`)
 
@@ -190,7 +193,7 @@ En la build distribuible `PCSettings.json` trae `"graphicsApi": "vulkan"` (con
 lanzar con `LAC_GRAPHICS_API=gles`; en esta GPU Intel HD 620 GLES crashea en
 `igc64`, así que Vulkan es la opción que abre el juego. Los flags de T21 son
 reversibles: si algún caso empeorara, `LAC_NO_VK_SAFE_ARGS=1` restaura el
-comportamiento anterior sin tocar el ZIP. `UnityPlayer.dll` mantiene el timeout
+comportamiento anterior sin tocar la dist. `UnityPlayer.dll` mantiene el timeout
 de presentación de 2000 ms como red de seguridad contra el cuelgue infinito de
 `vkWaitForFences`.
 

@@ -51,6 +51,11 @@ otra persona pueda continuar el trabajo.
   crashear tras `[PlayerControl] MehmarAktir Respawned.` (sin pila en el log);
   el crash de Vulkan sigue abierto. Ver `docs/TODO_BUGS_2026-12-19.md`
   (T20–T23), `docs/PATCHES.md` §30–§33 y `soporte_vulkan/README.md`.
+- **Empaquetado (regla vigente desde 2026-12-20)**: no regenerar ni comprimir
+  `dist/LosAngelesCrimes-PC.zip` hasta que el usuario determine que hay una
+  versión estable. El entregable de prueba es solo la carpeta
+  `dist/LosAngelesCrimes-PC/` con el ejecutable actualizado (`LAC.exe`); el ZIP
+  T23 se eliminó y solo se volverá a crear cuando el usuario lo autorice.
 - Las pruebas en vivo se hicieron solo cuando el usuario las autorizó (T22:
   comprobar que el juego abre); este repo no contiene binarios ni datos del juego.
 
@@ -76,7 +81,9 @@ pesadas; ver `docs/AGENT_HANDOFF.md`):
 - Salida de build/ejecución (`UnityRecomp/build`, `run`, `jogos`, `unity`,
   `downloads`, `ext`, `recomp_gen`, `recomp_extra`, `glue`, `obj`, `target`).
 - `dist/` y el ZIP distribuible (se regeneran localmente; el ZIP contiene
-  binarios del juego y **no** debe subirse a GitHub).
+  binarios del juego y **no** debe subirse a GitHub). Mientras no haya una
+  versión declarada estable por el usuario, solo se deja la carpeta
+  `dist/LosAngelesCrimes-PC/` con el ejecutable y **no** se comprime el ZIP.
 
 `UnityRecomp/.gitignore` y el `.gitignore` raíz excluyen binarios, datos de
 juego, logs, `userdata/`, credenciales y artefactos de compilación. Antes de

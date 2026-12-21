@@ -1238,3 +1238,18 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   `139b7c68bf0075accbb203835df6846f2c5b9f28`. Documentado en
   `docs/PATCHES.md` §33, `docs/TODO_BUGS_2026-12-19.md` T23,
   `docs/AGENT_HANDOFF.md` §4p, `soporte_vulkan/README.md` y `README.md`.
+
+### Regla de empaquetado (instrucción del usuario, 2026-12-20)
+
+- El usuario indicó: «no quiero que comprimas otra vez la dist (solo déjá la
+  carpeta con el ejecutable) hasta que haya una versión que yo determine
+  estable». Por tanto **no se regenera ni comprime `dist/LosAngelesCrimes-PC.zip`**
+  hasta que el usuario determine una versión estable; el entregable de prueba es
+  solo `dist/LosAngelesCrimes-PC/` con el `LAC.exe` actualizado (207.872 B SHA1
+  `139b7c68bf0075accbb203835df6846f2c5b9f28`).
+- El ZIP T23 generado antes de esta instrucción se eliminó (`dist/LosAngelesCrimes-PC.zip`
+  ya no existe) para que la carpeta sea la única fuente de verdad y no quede un
+  paquete obsoleto. Regenerarlo solo cuando el usuario lo pida tras validar una
+  versión estable. Documentado en `docs/PATCHES.md` §33,
+  `docs/AGENT_HANDOFF.md` §4p, `docs/TODO_BUGS_2026-12-19.md`,
+  `soporte_vulkan/README.md` y `README.md`.
