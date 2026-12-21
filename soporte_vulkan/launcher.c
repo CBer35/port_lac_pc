@@ -15,12 +15,12 @@
 //   con VK_LOADER_LAYERS_DISABLE=~all~ si el usuario no definió esa variable;
 //   LAC_KEEP_VK_LAYERS=1 lo anula.
 // - Lee "graphicsApi" de PCSettings.json o la variable LAC_GRAPHICS_API:
-//     "vulkan" (por defecto en el código): añade -force-vulkan y los flags
+//     "gles" (por defecto, recomendada): OpenGL ES 3.0 con Mesa 26.3.2 local
+//       (opengl32.dll) sobre D3D12 (D3D12\D3D12Core.dll 1.618.5): añade
+//       -force-gles30 y GALLIUM_DRIVER=d3d12. Evita el driver Vulkan/Intel y
+//       su crash en igvk64; requiere ambos archivos junto a LAC.exe.
+//     "vulkan" (inestable/experimental): añade -force-vulkan y los flags
 //       Vulkan seguros de T21.
-//     "gles": OpenGL ES 3.0 con Mesa 26.3.2 local (opengl32.dll) sobre D3D12
-//       (D3D12\D3D12Core.dll 1.618.5): añade -force-gles30 y
-//       GALLIUM_DRIVER=d3d12. Evita el driver Vulkan/Intel y su crash en
-//       igvk64; requiere ambos archivos junto a LAC.exe.
 //     "d3d11"/"d3d12"/"glcore": experimental, añade -force-gfx-without-build
 //       (el build del juego no trae shaders para estas APIs).
 //     "auto": no fuerza API (manda boot.config; en la dist, Vulkan con T21).
@@ -202,10 +202,10 @@ static int TryParseGraphicsApi(const char *value, GraphicsApi *out)
     return 0;
 }
 
-// Por defecto este build pide Vulkan si no hay configuración válida.
+// Por defecto este build pide GLES 3.0 (Mesa/D3D12) si no hay configuración válida.
 static GraphicsApi LoadGraphicsApi(const wchar_t *folder)
 {
-    GraphicsApi api = GFX_VULKAN;
+    GraphicsApi api = GFX_GLES;
     wchar_t env[64];
     DWORD len = GetEnvironmentVariableW(L"LAC_GRAPHICS_API", env,
                                         (DWORD)(sizeof(env) / sizeof(env[0])));
@@ -229,21 +229,21 @@ static GraphicsApi LoadGraphicsApi(const wchar_t *folder)
     Trim(value);
     if (TryParseGraphicsApi(value, &api))
         return api;
-    return GFX_VULKAN;
+    return GFX_GLES;
 }
 
 static const wchar_t *GraphicsApiName(GraphicsApi api)
 {
     switch (api)
     {
-    case GFX_GLES: return L"OpenGL ES 3.0 (Mesa/D3D12)";
-    case GFX_VULKAN: return L"Vulkan";
-    case GFX_D3D11: return L"Direct3D 11 (experimental, sin shaders)";
-    case GFX_D3D12: return L"Direct3D 12 (experimental, sin shaders)";
-    case GFX_GLCORE: return L"OpenGL Core (experimental, sin shaders)";
+    case GFX_GLES: return L"OpenGL ES 3.0 (Mesa/D3D12) (recomendada)";
+    case GFX_VULKAN: return L"Vulkan (inestable, experimental)";
+    case GFX_D3D11: return L"Direct3D 11 (inestable, experimental, sin shaders)";
+    case GFX_D3D12: return L"Direct3D 12 (inestable, experimental, sin shaders)";
+    case GFX_GLCORE: return L"OpenGL Core (inestable, experimental, sin shaders)";
     case GFX_AUTO: return L"auto (boot.config)";
     }
-    return L"Vulkan";
+    return L"OpenGL ES 3.0 (Mesa/D3D12) (recomendada)";
 }
 
 static const wchar_t *GraphicsApiArgs(GraphicsApi api)
@@ -961,7 +961,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
             MessageBoxW(NULL,
                         L"El modo GLES 3.0 (Mesa/D3D12) necesita opengl32.dll (Mesa) y "
                         L"D3D12\\D3D12Core.dll junto a LAC.exe.\n\n"
-                        L"Restaura esos archivos de la carpeta del juego o selecciona Vulkan.",
+                        L"Restaura esos archivos de la carpeta del juego.",
                         L"Los Angeles Crimes", MB_OK | MB_ICONERROR);
             HeapFree(GetProcessHeap(), 0, filteredArgs);
             return 1;

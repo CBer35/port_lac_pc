@@ -1464,3 +1464,56 @@ Notas de invocación:
 - Detalle técnico en `docs/PATCHES.md` §36, `docs/TODO_BUGS_2026-12-19.md`
   T25/T26 y `docs/BITACORA.md` sesión 19. Repo `port_lac_pc_repo`
   sincronizado.
+
+## 4t. Estado actual (sesión 20, 2026-12-21: T27 GLES recomendada por defecto, APIs inestables y UI multiidioma es/en/pt)
+
+- **Petición vigente del usuario**: «Asi como está, en GLES 3.0 (MESA/D3D12)
+  FUNCIONA PERFECTO, coloca esa como recomendada, y despues las despues como
+  inestable, que son experimentales y que tienen muchos crasheos. Pon una
+  opción para cambiar de idioma, traduce la UI de las configuraciones a:
+  Ingles, portugues (y español que ya está)».
+- **Política de APIs (T27)**: GLES 3.0 (Mesa 26.3.2 `opengl32.dll` + backend
+  D3D12 + `D3D12\D3D12Core.dll` de Agility SDK) es la **recomendada y por
+  defecto**. Vulkan, D3D11, D3D12, GL Core y Auto quedan marcadas en el menú
+  como **inestables/experimentales** (Vulkan «inestable, experimental»;
+  D3D11/D3D12/GL Core «sin shaders»; Auto «inestable») con aviso de crasheos.
+  Se revierte la decisión T26 de poner Vulkan por defecto: los 57,4 fps de
+  Vulkan no compensan los crasheos intermitentes reportados por el usuario;
+  GLES/Mesa-D3D12 (~43 fps en escena controlada) es la opción que él confirma
+  que funciona perfecto. `launcher_config.c` (`LacConfigDefaults`,
+  `LacConfigSave`) y `launcher.c` (`LoadGraphicsApi`, `GraphicsApiName`,
+  fallback) usan `gles`.
+- **UI multiidioma** (`soporte_vulkan/launcher_ui.c`): combo «Idioma:» arriba
+  a la izquierda con Español/English/Português (`LANG_ES`/`LANG_EN`/`LANG_PT`,
+  `IDC_LANGUAGE 114`); `kStrings[3]` + `kKeyLabels[3][29]` traducen toda la UI
+  (títulos, grupos, etiquetas, botones, checkboxes, etiquetas de API/ICD,
+  preajustes, «Sin límite», 21 acciones, 29 teclas/ratón, estados, avisos y
+  validaciones); `ApplyLanguage()` reconstruye controles en caliente
+  conservando selección; cliente 620x676. `LacConfig` añade
+  `char language[16]`, leído/escrito como `"language"` en `PCSettings.json`
+  (`"es"` por defecto, `"en"`, `"pt"`); `pc_input.cpp` ignora la clave.
+- **Build y entrega**: `LAC.exe` 227.840 B SHA1
+  `5b0d83eff2d24bb55544aab311ce0493e3eba0df`, en `soporte_vulkan/`,
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`.
+  `dist/LosAngelesCrimes-PC/PCSettings.json` sigue en `"graphicsApi": "gles"`
+  (SHA1 `52393b88cff204139cf4ef30f6f10aa3721d97e0`, cambiado por el usuario
+  desde el menú T26; sin `"language"` hasta pulsar «Jugar», que lo añadirá).
+  `lac_windowing.dll` 130.560 B SHA1
+  `5805bc8bb153671789b49ef6fc3f71f4bce00a45` sin cambios. `opengl32.dll`
+  SHA1 `096b7a18d11ab78e64107540914a41f1d1dc836e` y `D3D12\D3D12Core.dll`
+  presentes. No se recompiló `GameAssembly.dll`/`UnityPlayer.dll`/Rust. **Sin
+  ZIP** (regla vigente).
+- **Validación**:
+  - Capturas reales del lanzador T27 en carpeta aislada
+    (`Temp/opencode/launcher_test`): español (GLES recomendada primera, aviso
+    de inestabilidad, layout sin recortes), English y Português (cambio con
+    clic real en el combo; título y toda la UI traducidos), combo de API
+    abierto (GLES recomendada primera; Vulkan/D3D11/D3D12/GL Core/Auto
+    inestables/experimentales) y estado al elegir Vulkan («Modo Vulkan (ICD)»
+    habilitado). Proceso de prueba cerrado.
+  - Harness `test_config.exe`: defaults `language=es`/`graphicsApi=gles`;
+    round-trip `pt`/`vulkan`/`gpu` y `en`/`gles` OK.
+  - No se cerró la partida en curso del usuario (PID 43488) ni su lanzador
+    (PID 54524); las pruebas se hicieron en carpeta temporal aislada.
+- Detalle técnico en `docs/PATCHES.md` §37 y `docs/TODO_BUGS_2026-12-19.md`
+  T27; `docs/BITACORA.md` sesión 20. Repo `port_lac_pc_repo` sincronizado.

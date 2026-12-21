@@ -10,6 +10,7 @@
 typedef struct
 {
     char profile[32];
+    char language[16];
     char renderer[32];
     char graphicsApi[32];
     int width;

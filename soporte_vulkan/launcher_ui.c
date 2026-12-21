@@ -23,9 +23,296 @@
 #define IDC_SENS 111
 #define IDC_INVERT 112
 #define IDC_VOLUME 113
+#define IDC_LANGUAGE 114
 
 #define CLIENT_W 620
-#define CLIENT_H 636
+#define CLIENT_H 676
+
+typedef enum { LANG_ES = 0, LANG_EN = 1, LANG_PT = 2, LANG_COUNT = 3 } UiLang;
+
+#define KEY_NAME_COUNT 29
+
+typedef struct
+{
+    const wchar_t *windowTitle;
+    const wchar_t *groupGraphics;
+    const wchar_t *labelLanguage;
+    const wchar_t *labelApi;
+    const wchar_t *apiHint;
+    const wchar_t *labelRenderer;
+    const wchar_t *labelResolution;
+    const wchar_t *resolutionHint;
+    const wchar_t *fullscreen;
+    const wchar_t *labelFps;
+    const wchar_t *fpsUnlimited;
+    const wchar_t *presetCustom;
+    const wchar_t *labelVolume;
+    const wchar_t *volumeHint;
+    const wchar_t *groupControls;
+    const wchar_t *actionHeader;
+    const wchar_t *btnChangeKey;
+    const wchar_t *btnResetOne;
+    const wchar_t *btnResetAll;
+    const wchar_t *controlsHint;
+    const wchar_t *labelSensitivity;
+    const wchar_t *invertY;
+    const wchar_t *statusReady;
+    const wchar_t *btnPlay;
+    const wchar_t *btnExit;
+    const wchar_t *noKey;
+    const wchar_t *msgAssignedConflict;
+    const wchar_t *msgAssigned;
+    const wchar_t *msgCaptureCancelled;
+    const wchar_t *msgSelectAction;
+    const wchar_t *msgPressKey;
+    const wchar_t *msgUnsupportedKey;
+    const wchar_t *msgResetOne;
+    const wchar_t *msgResetAllConfirm;
+    const wchar_t *msgResetAllTitle;
+    const wchar_t *msgResetAllDone;
+    const wchar_t *msgInvalidResolution;
+    const wchar_t *msgInvalidSensitivity;
+    const wchar_t *msgInvalidVolume;
+    const wchar_t *msgSaveFailed;
+    const wchar_t *msgApiGles;
+    const wchar_t *msgApiVulkan;
+    const wchar_t *msgApiNoShaders;
+    const wchar_t *apiLabels[6];
+    const wchar_t *rendererLabels[3];
+    const wchar_t *actionLabels[LAC_ACTION_COUNT];
+} LangStrings;
+
+static const char *const kLangCodes[LANG_COUNT] = {"es", "en", "pt"};
+static const wchar_t *const kLangNames[LANG_COUNT] = {L"Español", L"English", L"Português"};
+
+static const LangStrings kStrings[LANG_COUNT] = {
+    // ------------------------------------------------------------------ ES
+    {
+        .windowTitle = L"Los Angeles Crimes - Configuración",
+        .groupGraphics = L"Gráficos",
+        .labelLanguage = L"Idioma:",
+        .labelApi = L"API gráfica:",
+        .apiHint = L"GLES 3.0 (Mesa/D3D12): recomendada (estable).\nLas demás APIs son inestables/experimentales y tienen muchos crasheos.",
+        .labelRenderer = L"Modo Vulkan (ICD):",
+        .labelResolution = L"Resolución:",
+        .resolutionHint = L"ancho x alto",
+        .fullscreen = L"Pantalla completa al iniciar",
+        .labelFps = L"Límite de FPS:",
+        .fpsUnlimited = L"Sin límite",
+        .presetCustom = L"Personalizada",
+        .labelVolume = L"Volumen:",
+        .volumeHint = L"0.0 a 1.0",
+        .groupControls = L"Controles",
+        .actionHeader = L"Acción — tecla asignada",
+        .btnChangeKey = L"Cambiar tecla...",
+        .btnResetOne = L"Restablecer este control",
+        .btnResetAll = L"Restablecer todos",
+        .controlsHint = L"Selecciona una acción, pulsa «Cambiar tecla» y luego pulsa la nueva tecla o botón del ratón.\n\nEsc cancela el cambio.",
+        .labelSensitivity = L"Sensibilidad (0.05 a 10):",
+        .invertY = L"Invertir eje Y",
+        .statusReady = L"Listo. Los cambios se guardan al pulsar Jugar.",
+        .btnPlay = L"Jugar",
+        .btnExit = L"Salir",
+        .noKey = L"(sin tecla)",
+        .msgAssignedConflict = L"%ls asignado a \"%ls\". Aviso: también está en \"%ls\".",
+        .msgAssigned = L"%ls asignado a \"%ls\".",
+        .msgCaptureCancelled = L"Cambio de tecla cancelado.",
+        .msgSelectAction = L"Selecciona primero una acción de la lista.",
+        .msgPressKey = L"Pulsa la nueva tecla o botón del ratón para \"%ls\" (Esc cancela)...",
+        .msgUnsupportedKey = L"Tecla no compatible. Prueba otra tecla o botón (Esc cancela).",
+        .msgResetOne = L"Control restablecido: %ls.",
+        .msgResetAllConfirm = L"¿Restablecer todos los controles a los valores por defecto?",
+        .msgResetAllTitle = L"Restablecer controles",
+        .msgResetAllDone = L"Controles restablecidos a los valores por defecto.",
+        .msgInvalidResolution = L"Resolución no válida.\n\nAncho: 640 a 7680 píxeles.\nAlto: 360 a 4320 píxeles.",
+        .msgInvalidSensitivity = L"La sensibilidad del ratón debe estar entre 0.05 y 10.0.",
+        .msgInvalidVolume = L"El volumen debe estar entre 0.0 y 1.0.",
+        .msgSaveFailed = L"No se pudo guardar PCSettings.json.\nComprueba que la carpeta del juego no sea de solo lectura.",
+        .msgApiGles = L"GLES 3.0 (Mesa/D3D12) es la opción recomendada; pulsa Jugar para iniciar.",
+        .msgApiVulkan = L"Vulkan es inestable/experimental y puede crashear; el modo de ICD se elige en «Modo Vulkan (ICD)».",
+        .msgApiNoShaders = L"Esta API es inestable/experimental y no trae shaders; usa GLES 3.0 (recomendada).",
+        .apiLabels = {
+            L"GLES 3.0 (Mesa/D3D12) — recomendada",
+            L"Vulkan (GPU) — inestable, experimental",
+            L"Direct3D 11 — inestable, experimental (sin shaders)",
+            L"Direct3D 12 — inestable, experimental (sin shaders)",
+            L"OpenGL Core — inestable, experimental (sin shaders)",
+            L"Auto (boot.config) — inestable"
+        },
+        .rendererLabels = {
+            L"Automático (GPU o CPU SwiftShader)",
+            L"Solo GPU Vulkan",
+            L"Solo CPU (SwiftShader)"
+        },
+        .actionLabels = {
+            L"Avanzar", L"Retroceder", L"Izquierda", L"Derecha", L"Correr", L"Saltar", L"Agacharse",
+            L"Disparar", L"Apuntar", L"Recargar", L"Interactuar", L"Vehículo (subir/bajar)",
+            L"Cámara", L"Chat", L"Rueda de armas", L"Pausa", L"Bocina", L"Luces",
+            L"Freno de mano", L"Pantalla completa", L"Cuerpo a cuerpo"
+        }
+    },
+    // ------------------------------------------------------------------ EN
+    {
+        .windowTitle = L"Los Angeles Crimes - Settings",
+        .groupGraphics = L"Graphics",
+        .labelLanguage = L"Language:",
+        .labelApi = L"Graphics API:",
+        .apiHint = L"GLES 3.0 (Mesa/D3D12): recommended (stable).\nOther APIs are unstable/experimental and crash often.",
+        .labelRenderer = L"Vulkan mode (ICD):",
+        .labelResolution = L"Resolution:",
+        .resolutionHint = L"width x height",
+        .fullscreen = L"Start in fullscreen",
+        .labelFps = L"FPS limit:",
+        .fpsUnlimited = L"Unlimited",
+        .presetCustom = L"Custom",
+        .labelVolume = L"Volume:",
+        .volumeHint = L"0.0 to 1.0",
+        .groupControls = L"Controls",
+        .actionHeader = L"Action — assigned key",
+        .btnChangeKey = L"Change key...",
+        .btnResetOne = L"Reset this control",
+        .btnResetAll = L"Reset all",
+        .controlsHint = L"Select an action, click \"Change key\" and then press the new key or mouse button.\n\nEsc cancels the change.",
+        .labelSensitivity = L"Sensitivity (0.05 to 10):",
+        .invertY = L"Invert Y axis",
+        .statusReady = L"Ready. Changes are saved when you press Play.",
+        .btnPlay = L"Play",
+        .btnExit = L"Exit",
+        .noKey = L"(no key)",
+        .msgAssignedConflict = L"%ls assigned to \"%ls\". Warning: it is also bound to \"%ls\".",
+        .msgAssigned = L"%ls assigned to \"%ls\".",
+        .msgCaptureCancelled = L"Key change cancelled.",
+        .msgSelectAction = L"Select an action from the list first.",
+        .msgPressKey = L"Press the new key or mouse button for \"%ls\" (Esc cancels)...",
+        .msgUnsupportedKey = L"Unsupported key. Try another key or button (Esc cancels).",
+        .msgResetOne = L"Control reset: %ls.",
+        .msgResetAllConfirm = L"Reset all controls to their default values?",
+        .msgResetAllTitle = L"Reset controls",
+        .msgResetAllDone = L"Controls reset to defaults.",
+        .msgInvalidResolution = L"Invalid resolution.\n\nWidth: 640 to 7680 pixels.\nHeight: 360 to 4320 pixels.",
+        .msgInvalidSensitivity = L"Mouse sensitivity must be between 0.05 and 10.0.",
+        .msgInvalidVolume = L"Volume must be between 0.0 and 1.0.",
+        .msgSaveFailed = L"Could not save PCSettings.json.\nCheck that the game folder is not read-only.",
+        .msgApiGles = L"GLES 3.0 (Mesa/D3D12) is the recommended option; press Play to start.",
+        .msgApiVulkan = L"Vulkan is unstable/experimental and may crash; choose the ICD mode in \"Vulkan mode (ICD)\".",
+        .msgApiNoShaders = L"This API is unstable/experimental and has no shaders; use GLES 3.0 (recommended).",
+        .apiLabels = {
+            L"GLES 3.0 (Mesa/D3D12) — recommended",
+            L"Vulkan (GPU) — unstable, experimental",
+            L"Direct3D 11 — unstable, experimental (no shaders)",
+            L"Direct3D 12 — unstable, experimental (no shaders)",
+            L"OpenGL Core — unstable, experimental (no shaders)",
+            L"Auto (boot.config) — unstable"
+        },
+        .rendererLabels = {
+            L"Automatic (GPU or SwiftShader CPU)",
+            L"Vulkan GPU only",
+            L"CPU only (SwiftShader)"
+        },
+        .actionLabels = {
+            L"Move forward", L"Move back", L"Left", L"Right", L"Sprint", L"Jump", L"Crouch",
+            L"Fire", L"Aim", L"Reload", L"Interact", L"Vehicle (enter/exit)",
+            L"Camera", L"Chat", L"Weapon wheel", L"Pause", L"Horn", L"Lights",
+            L"Handbrake", L"Fullscreen", L"Melee"
+        }
+    },
+    // ------------------------------------------------------------------ PT
+    {
+        .windowTitle = L"Los Angeles Crimes - Configurações",
+        .groupGraphics = L"Gráficos",
+        .labelLanguage = L"Idioma:",
+        .labelApi = L"API gráfica:",
+        .apiHint = L"GLES 3.0 (Mesa/D3D12): recomendada (estável).\nAs demais APIs são instáveis/experimentais e travam com frequência.",
+        .labelRenderer = L"Modo Vulkan (ICD):",
+        .labelResolution = L"Resolução:",
+        .resolutionHint = L"largura x altura",
+        .fullscreen = L"Iniciar em tela cheia",
+        .labelFps = L"Limite de FPS:",
+        .fpsUnlimited = L"Sem limite",
+        .presetCustom = L"Personalizada",
+        .labelVolume = L"Volume:",
+        .volumeHint = L"0.0 a 1.0",
+        .groupControls = L"Controles",
+        .actionHeader = L"Ação — tecla atribuída",
+        .btnChangeKey = L"Alterar tecla...",
+        .btnResetOne = L"Redefinir este controle",
+        .btnResetAll = L"Redefinir todos",
+        .controlsHint = L"Selecione uma ação, clique em «Alterar tecla» e depois pressione a nova tecla ou botão do mouse.\n\nEsc cancela a alteração.",
+        .labelSensitivity = L"Sensibilidade (0.05 a 10):",
+        .invertY = L"Inverter eixo Y",
+        .statusReady = L"Pronto. As alterações são salvas ao clicar em Jogar.",
+        .btnPlay = L"Jogar",
+        .btnExit = L"Sair",
+        .noKey = L"(sem tecla)",
+        .msgAssignedConflict = L"%ls atribuída a \"%ls\". Aviso: também está em \"%ls\".",
+        .msgAssigned = L"%ls atribuída a \"%ls\".",
+        .msgCaptureCancelled = L"Alteração de tecla cancelada.",
+        .msgSelectAction = L"Selecione primeiro uma ação da lista.",
+        .msgPressKey = L"Pressione a nova tecla ou botão do mouse para \"%ls\" (Esc cancela)...",
+        .msgUnsupportedKey = L"Tecla não suportada. Tente outra tecla ou botão (Esc cancela).",
+        .msgResetOne = L"Controle redefinido: %ls.",
+        .msgResetAllConfirm = L"Redefinir todos os controles para os valores padrão?",
+        .msgResetAllTitle = L"Redefinir controles",
+        .msgResetAllDone = L"Controles redefinidos para os valores padrão.",
+        .msgInvalidResolution = L"Resolução inválida.\n\nLargura: 640 a 7680 pixels.\nAltura: 360 a 4320 pixels.",
+        .msgInvalidSensitivity = L"A sensibilidade do mouse deve estar entre 0.05 e 10.0.",
+        .msgInvalidVolume = L"O volume deve estar entre 0.0 e 1.0.",
+        .msgSaveFailed = L"Não foi possível salvar PCSettings.json.\nVerifique se a pasta do jogo não é somente leitura.",
+        .msgApiGles = L"GLES 3.0 (Mesa/D3D12) é a opção recomendada; clique em Jogar para iniciar.",
+        .msgApiVulkan = L"Vulkan é instável/experimental e pode travar; o modo ICD é escolhido em «Modo Vulkan (ICD)».",
+        .msgApiNoShaders = L"Esta API é instável/experimental e não tem shaders; use GLES 3.0 (recomendada).",
+        .apiLabels = {
+            L"GLES 3.0 (Mesa/D3D12) — recomendada",
+            L"Vulkan (GPU) — instável, experimental",
+            L"Direct3D 11 — instável, experimental (sem shaders)",
+            L"Direct3D 12 — instável, experimental (sem shaders)",
+            L"OpenGL Core — instável, experimental (sem shaders)",
+            L"Auto (boot.config) — instável"
+        },
+        .rendererLabels = {
+            L"Automático (GPU ou CPU SwiftShader)",
+            L"Somente GPU Vulkan",
+            L"Somente CPU (SwiftShader)"
+        },
+        .actionLabels = {
+            L"Avançar", L"Recuar", L"Esquerda", L"Direita", L"Correr", L"Pular", L"Agachar",
+            L"Atirar", L"Mirar", L"Recarregar", L"Interagir", L"Veículo (entrar/sair)",
+            L"Câmera", L"Chat", L"Roda de armas", L"Pausa", L"Buzina", L"Luzes",
+            L"Freio de mão", L"Tela cheia", L"Corpo a corpo"
+        }
+    }
+};
+
+static const char *const kKeyIds[KEY_NAME_COUNT] = {
+    "Space", "Escape", "Tab", "Enter", "Backspace", "Delete", "Insert", "Home", "End",
+    "PgUp", "PgDn", "Up", "Down", "Left", "Right", "LeftShift", "RightShift", "Shift",
+    "LeftCtrl", "RightCtrl", "Ctrl", "LeftAlt", "RightAlt", "Alt",
+    "Mouse0", "Mouse1", "Mouse2", "Mouse3", "Mouse4"
+};
+
+static const wchar_t *const kKeyLabels[LANG_COUNT][KEY_NAME_COUNT] = {
+    {
+        L"Espacio", L"Esc", L"Tab", L"Intro", L"Retroceso", L"Supr", L"Insert",
+        L"Inicio", L"Fin", L"RePág", L"AvPág", L"Flecha arriba", L"Flecha abajo",
+        L"Flecha izq.", L"Flecha der.", L"Mayús izq.", L"Mayús der.", L"Mayús",
+        L"Ctrl izq.", L"Ctrl der.", L"Ctrl", L"Alt izq.", L"Alt der.", L"Alt",
+        L"Clic izq.", L"Clic der.", L"Clic central", L"Botón lateral 1", L"Botón lateral 2"
+    },
+    {
+        L"Space", L"Esc", L"Tab", L"Enter", L"Backspace", L"Del", L"Ins",
+        L"Home", L"End", L"PgUp", L"PgDn", L"Up arrow", L"Down arrow",
+        L"Left arrow", L"Right arrow", L"Left Shift", L"Right Shift", L"Shift",
+        L"Left Ctrl", L"Right Ctrl", L"Ctrl", L"Left Alt", L"Right Alt", L"Alt",
+        L"Left click", L"Right click", L"Middle click", L"Side button 1", L"Side button 2"
+    },
+    {
+        L"Espaço", L"Esc", L"Tab", L"Enter", L"Backspace", L"Del", L"Ins",
+        L"Home", L"End", L"PgUp", L"PgDn", L"Seta para cima", L"Seta para baixo",
+        L"Seta esq.", L"Seta dir.", L"Shift esq.", L"Shift dir.", L"Shift",
+        L"Ctrl esq.", L"Ctrl dir.", L"Ctrl", L"Alt esq.", L"Alt dir.", L"Alt",
+        L"Clique esq.", L"Clique dir.", L"Clique do meio", L"Botão lateral 1", L"Botão lateral 2"
+    }
+};
 
 typedef struct
 {
@@ -34,42 +321,80 @@ typedef struct
     HFONT font;
     wchar_t folder[32768];
     LacConfig cfg;
+    int lang;
+    HWND lblLanguage;
+    HWND langCombo;
+    HWND gfxGroup;
+    HWND lblApi;
     HWND apiCombo;
+    HWND apiHint;
+    HWND lblRenderer;
     HWND rendererCombo;
+    HWND lblResolution;
     HWND presetCombo;
     HWND widthEdit;
     HWND heightEdit;
+    HWND lblResolutionHint;
     HWND fullscreenCheck;
+    HWND lblFps;
     HWND fpsCombo;
+    HWND lblVolume;
+    HWND volumeEdit;
+    HWND lblVolumeHint;
+    HWND controlsGroup;
+    HWND lblActionHeader;
     HWND actionList;
+    HWND btnChangeKey;
+    HWND btnResetOne;
+    HWND btnResetAll;
+    HWND lblControlsHint;
+    HWND lblSensitivity;
     HWND sensEdit;
     HWND invertCheck;
-    HWND volumeEdit;
     HWND statusLabel;
     HWND playButton;
+    HWND exitButton;
     int captureAction;
     int loading;
     int startGame;
 } UiState;
 
-static const char *const kApiValues[] = {"vulkan", "gles", "d3d11", "d3d12", "glcore", "auto"};
-static const wchar_t *const kApiLabels[] = {
-    L"Vulkan (GPU; recomendado)",
-    L"GLES 3.0 (Mesa/D3D12, experimental)",
-    L"Direct3D 11 (experimental, sin shaders)",
-    L"Direct3D 12 (experimental, sin shaders)",
-    L"OpenGL Core (experimental, sin shaders)",
-    L"Auto (boot.config)"
-};
+static const char *const kApiValues[] = {"gles", "vulkan", "d3d11", "d3d12", "glcore", "auto"};
 static const int kApiCount = (int)(sizeof(kApiValues) / sizeof(kApiValues[0]));
 
 static const char *const kRendererValues[] = {"auto", "gpu", "swiftshader"};
-static const wchar_t *const kRendererLabels[] = {
-    L"Automático (GPU o CPU SwiftShader)",
-    L"Solo GPU Vulkan",
-    L"Solo CPU (SwiftShader)"
-};
 static const int kRendererCount = (int)(sizeof(kRendererValues) / sizeof(kRendererValues[0]));
+
+static const int kFpsValues[] = {30, 60, 90, 120, 144, 240, 0};
+static const wchar_t *const kFpsNumericLabels[] = {L"30", L"60", L"90", L"120", L"144", L"240"};
+static const int kFpsCount = (int)(sizeof(kFpsValues) / sizeof(kFpsValues[0]));
+
+static const int kPresetW[] = {0, 800, 1024, 1280, 1366, 1600, 1920, 2560, 3840};
+static const int kPresetH[] = {0, 600, 576, 720, 768, 900, 1080, 1440, 2160};
+static const wchar_t *const kPresetLabels[] = {
+    NULL, L"800 x 600", L"1024 x 576", L"1280 x 720",
+    L"1366 x 768", L"1600 x 900", L"1920 x 1080", L"2560 x 1440",
+    L"3840 x 2160"
+};
+static const int kPresetCount = (int)(sizeof(kPresetW) / sizeof(kPresetW[0]));
+
+static const LangStrings *S(const UiState *ui)
+{
+    int lang = ui->lang;
+    if (lang < 0 || lang >= LANG_COUNT)
+        lang = LANG_ES;
+    return &kStrings[lang];
+}
+
+static int LanguageFromCode(const char *code)
+{
+    for (int i = 0; i < LANG_COUNT; ++i)
+    {
+        if (code && _stricmp(code, kLangCodes[i]) == 0)
+            return i;
+    }
+    return LANG_ES;
+}
 
 // El modo de ICD Vulkan (renderer) solo aplica a Vulkan y Auto.
 static int ApiIndexUsesVulkan(int apiSel)
@@ -87,19 +412,6 @@ static void UpdateRendererAvailability(UiState *ui)
     if (!usesVk)
         SendMessageW(ui->rendererCombo, CB_SETCURSEL, 0, 0); // se guarda "auto"
 }
-
-static const int kFpsValues[] = {30, 60, 90, 120, 144, 240, 0};
-static const wchar_t *const kFpsLabels[] = {L"30", L"60", L"90", L"120", L"144", L"240", L"Sin límite"};
-static const int kFpsCount = (int)(sizeof(kFpsValues) / sizeof(kFpsValues[0]));
-
-static const int kPresetW[] = {0, 800, 1024, 1280, 1366, 1600, 1920, 2560, 3840};
-static const int kPresetH[] = {0, 600, 576, 720, 768, 900, 1080, 1440, 2160};
-static const wchar_t *const kPresetLabels[] = {
-    L"Personalizada", L"800 x 600", L"1024 x 576", L"1280 x 720",
-    L"1366 x 768", L"1600 x 900", L"1920 x 1080", L"2560 x 1440",
-    L"3840 x 2160"
-};
-static const int kPresetCount = (int)(sizeof(kPresetW) / sizeof(kPresetW[0]));
 
 static void CopyAscii(char *dst, size_t cap, const char *src)
 {
@@ -156,50 +468,43 @@ static void SetStatus(UiState *ui, const wchar_t *text)
         SetWindowTextW(ui->statusLabel, text);
 }
 
-static const wchar_t *KeyFriendly(const char *key, wchar_t *buf, int cap)
+static const wchar_t *ActionLabel(const UiState *ui, int action)
 {
-    static const struct
+    if (action < 0 || action >= LAC_ACTION_COUNT)
+        return L"";
+    return S(ui)->actionLabels[action];
+}
+
+static const wchar_t *KeyFriendly(const UiState *ui, const char *key, wchar_t *buf, int cap)
+{
+    for (int i = 0; i < KEY_NAME_COUNT; ++i)
     {
-        const char *id;
-        const wchar_t *label;
-    } names[] = {
-        {"Space", L"Espacio"}, {"Escape", L"Esc"}, {"Tab", L"Tab"},
-        {"Enter", L"Intro"}, {"Backspace", L"Retroceso"}, {"Delete", L"Supr"},
-        {"Insert", L"Insert"}, {"Home", L"Inicio"}, {"End", L"Fin"},
-        {"PgUp", L"RePág"}, {"PgDn", L"AvPág"},
-        {"Up", L"Flecha arriba"}, {"Down", L"Flecha abajo"},
-        {"Left", L"Flecha izq."}, {"Right", L"Flecha der."},
-        {"LeftShift", L"Mayús izq."}, {"RightShift", L"Mayús der."},
-        {"Shift", L"Mayús"}, {"LeftCtrl", L"Ctrl izq."}, {"RightCtrl", L"Ctrl der."},
-        {"Ctrl", L"Ctrl"}, {"LeftAlt", L"Alt izq."}, {"RightAlt", L"Alt der."},
-        {"Alt", L"Alt"},
-        {"Mouse0", L"Clic izq."}, {"Mouse1", L"Clic der."}, {"Mouse2", L"Clic central"},
-        {"Mouse3", L"Botón lateral 1"}, {"Mouse4", L"Botón lateral 2"}
-    };
-    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
-    {
-        if (_stricmp(key, names[i].id) == 0)
-            return names[i].label;
+        if (_stricmp(key, kKeyIds[i]) == 0)
+            return kKeyLabels[ui->lang][i];
     }
     AsciiToWide(key, buf, cap);
     return buf;
 }
 
-static void BuildActionLine(int action, const LacConfig *cfg, wchar_t *out, int cap)
+static void BuildActionLine(int action, const LacConfig *cfg, int lang, wchar_t *out, int cap)
 {
+    UiState tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.lang = lang;
+    const LangStrings *s = S(&tmp);
     wchar_t line[300];
-    swprintf(line, sizeof(line) / sizeof(line[0]), L"%ls: ", LacActionLabels[action]);
+    swprintf(line, sizeof(line) / sizeof(line[0]), L"%ls: ", s->actionLabels[action]);
     int count = cfg->actionCount[action];
     if (count <= 0)
     {
-        wcsncat(line, L"(sin tecla)", sizeof(line) / sizeof(line[0]) - wcslen(line) - 1);
+        wcsncat(line, s->noKey, sizeof(line) / sizeof(line[0]) - wcslen(line) - 1);
     }
     else
     {
         for (int k = 0; k < count; ++k)
         {
             wchar_t kb[64];
-            const wchar_t *friendly = KeyFriendly(cfg->actions[action][k], kb,
+            const wchar_t *friendly = KeyFriendly(&tmp, cfg->actions[action][k], kb,
                                                   (int)(sizeof(kb) / sizeof(kb[0])));
             if (k > 0)
                 wcsncat(line, L" / ", sizeof(line) / sizeof(line[0]) - wcslen(line) - 1);
@@ -218,7 +523,7 @@ static void RefreshActionList(UiState *ui, int select)
     for (int i = 0; i < LAC_ACTION_COUNT; ++i)
     {
         wchar_t line[300];
-        BuildActionLine(i, &ui->cfg, line, (int)(sizeof(line) / sizeof(line[0])));
+        BuildActionLine(i, &ui->cfg, ui->lang, line, (int)(sizeof(line) / sizeof(line[0])));
         SendMessageW(ui->actionList, LB_ADDSTRING, 0, (LPARAM)line);
     }
     if (select >= 0 && select < LAC_ACTION_COUNT)
@@ -236,6 +541,68 @@ static int ComboSelectValue(HWND combo, const char *value, const char *const *va
         }
     }
     return 0;
+}
+
+static void RebuildApiCombo(UiState *ui, int sel)
+{
+    const LangStrings *s = S(ui);
+    SendMessageW(ui->apiCombo, CB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < kApiCount; ++i)
+        SendMessageW(ui->apiCombo, CB_ADDSTRING, 0, (LPARAM)s->apiLabels[i]);
+    if (sel < 0 || sel >= kApiCount)
+        sel = 0;
+    SendMessageW(ui->apiCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void RebuildRendererCombo(UiState *ui, int sel)
+{
+    const LangStrings *s = S(ui);
+    SendMessageW(ui->rendererCombo, CB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < kRendererCount; ++i)
+        SendMessageW(ui->rendererCombo, CB_ADDSTRING, 0, (LPARAM)s->rendererLabels[i]);
+    if (sel < 0 || sel >= kRendererCount)
+        sel = 0;
+    SendMessageW(ui->rendererCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void RebuildPresetCombo(UiState *ui, int sel)
+{
+    const LangStrings *s = S(ui);
+    SendMessageW(ui->presetCombo, CB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < kPresetCount; ++i)
+    {
+        const wchar_t *label = (i == 0) ? s->presetCustom : kPresetLabels[i];
+        SendMessageW(ui->presetCombo, CB_ADDSTRING, 0, (LPARAM)label);
+    }
+    if (sel < 0 || sel >= kPresetCount)
+        sel = 0;
+    SendMessageW(ui->presetCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void RebuildFpsCombo(UiState *ui, int selectedFps)
+{
+    const LangStrings *s = S(ui);
+    SendMessageW(ui->fpsCombo, CB_RESETCONTENT, 0, 0);
+    int sel = -1;
+    for (int i = 0; i < kFpsCount; ++i)
+    {
+        const wchar_t *label = (i == kFpsCount - 1) ? s->fpsUnlimited : kFpsNumericLabels[i];
+        int item = (int)SendMessageW(ui->fpsCombo, CB_ADDSTRING, 0, (LPARAM)label);
+        SendMessageW(ui->fpsCombo, CB_SETITEMDATA, (WPARAM)item, (LPARAM)kFpsValues[i]);
+        if (kFpsValues[i] == selectedFps)
+            sel = item;
+    }
+    if (sel < 0 && selectedFps > 0)
+    {
+        wchar_t buf[32];
+        swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%d", selectedFps);
+        int item = (int)SendMessageW(ui->fpsCombo, CB_ADDSTRING, 0, (LPARAM)buf);
+        SendMessageW(ui->fpsCombo, CB_SETITEMDATA, (WPARAM)item, (LPARAM)selectedFps);
+        sel = item;
+    }
+    if (sel < 0)
+        sel = 0;
+    SendMessageW(ui->fpsCombo, CB_SETCURSEL, (WPARAM)sel, 0);
 }
 
 static int ParseEditInt(HWND edit, int *out)
@@ -403,18 +770,18 @@ static void AssignCapturedKey(UiState *ui, const char *keyName)
     RefreshActionList(ui, idx);
     SetFocus(ui->actionList);
 
+    const LangStrings *s = S(ui);
     wchar_t kbuf[64], status[360];
-    const wchar_t *friendly = KeyFriendly(keyName, kbuf, (int)(sizeof(kbuf) / sizeof(kbuf[0])));
+    const wchar_t *friendly = KeyFriendly(ui, keyName, kbuf, (int)(sizeof(kbuf) / sizeof(kbuf[0])));
     if (conflict >= 0)
     {
-        swprintf(status, sizeof(status) / sizeof(status[0]),
-                 L"%ls asignado a \"%ls\". Aviso: también está en \"%ls\".",
-                 friendly, LacActionLabels[idx], LacActionLabels[conflict]);
+        swprintf(status, sizeof(status) / sizeof(status[0]), s->msgAssignedConflict,
+                 friendly, ActionLabel(ui, idx), ActionLabel(ui, conflict));
     }
     else
     {
-        swprintf(status, sizeof(status) / sizeof(status[0]),
-                 L"%ls asignado a \"%ls\".", friendly, LacActionLabels[idx]);
+        swprintf(status, sizeof(status) / sizeof(status[0]), s->msgAssigned,
+                 friendly, ActionLabel(ui, idx));
     }
     SetStatus(ui, status);
 }
@@ -425,7 +792,7 @@ static void CancelCapture(UiState *ui)
         return;
     ui->captureAction = -1;
     SetFocus(ui->actionList);
-    SetStatus(ui, L"Cambio de tecla cancelado.");
+    SetStatus(ui, S(ui)->msgCaptureCancelled);
 }
 
 static void StartCapture(UiState *ui)
@@ -433,16 +800,15 @@ static void StartCapture(UiState *ui)
     int sel = (int)SendMessageW(ui->actionList, LB_GETCURSEL, 0, 0);
     if (sel < 0 || sel >= LAC_ACTION_COUNT)
     {
-        SetStatus(ui, L"Selecciona primero una acción de la lista.");
+        SetStatus(ui, S(ui)->msgSelectAction);
         SetFocus(ui->actionList);
         return;
     }
     ui->captureAction = sel;
     SetFocus(ui->hwnd);
     wchar_t status[300];
-    swprintf(status, sizeof(status) / sizeof(status[0]),
-             L"Pulsa la nueva tecla o botón del ratón para \"%ls\" (Esc cancela)...",
-             LacActionLabels[sel]);
+    swprintf(status, sizeof(status) / sizeof(status[0]), S(ui)->msgPressKey,
+             ActionLabel(ui, sel));
     SetStatus(ui, status);
 }
 
@@ -464,7 +830,7 @@ static int HandleCapturedMessage(UiState *ui, const MSG *msg)
         if (VkToKeyName(vk, scan, extended, name, sizeof(name)))
             AssignCapturedKey(ui, name);
         else
-            SetStatus(ui, L"Tecla no compatible. Prueba otra tecla o botón (Esc cancela).");
+            SetStatus(ui, S(ui)->msgUnsupportedKey);
         return 1;
     }
     if (msg->message == WM_LBUTTONDOWN)
@@ -495,12 +861,12 @@ static int HandleCapturedMessage(UiState *ui, const MSG *msg)
 
 static int ValidateAndSave(UiState *ui)
 {
+    const LangStrings *s = S(ui);
     int width = 0, height = 0;
     if (!ParseEditInt(ui->widthEdit, &width) || !ParseEditInt(ui->heightEdit, &height) ||
         width < 640 || width > 7680 || height < 360 || height > 4320)
     {
-        MessageBoxW(ui->hwnd,
-                    L"Resolución no válida.\n\nAncho: 640 a 7680 píxeles.\nAlto: 360 a 4320 píxeles.",
+        MessageBoxW(ui->hwnd, s->msgInvalidResolution,
                     L"Los Angeles Crimes", MB_OK | MB_ICONWARNING);
         FocusControl(ParseEditInt(ui->widthEdit, &width) &&
                              width >= 640 && width <= 7680 ? ui->heightEdit : ui->widthEdit);
@@ -510,15 +876,14 @@ static int ValidateAndSave(UiState *ui)
     if (!ParseEditDouble(ui->sensEdit, &sensitivity) ||
         sensitivity < 0.05 || sensitivity > 10.0)
     {
-        MessageBoxW(ui->hwnd,
-                    L"La sensibilidad del ratón debe estar entre 0.05 y 10.0.",
+        MessageBoxW(ui->hwnd, s->msgInvalidSensitivity,
                     L"Los Angeles Crimes", MB_OK | MB_ICONWARNING);
         FocusControl(ui->sensEdit);
         return 0;
     }
     if (!ParseEditDouble(ui->volumeEdit, &volume) || volume < 0.0 || volume > 1.0)
     {
-        MessageBoxW(ui->hwnd, L"El volumen debe estar entre 0.0 y 1.0.",
+        MessageBoxW(ui->hwnd, s->msgInvalidVolume,
                     L"Los Angeles Crimes", MB_OK | MB_ICONWARNING);
         FocusControl(ui->volumeEdit);
         return 0;
@@ -534,8 +899,12 @@ static int ValidateAndSave(UiState *ui)
                                SendMessageW(ui->fpsCombo, CB_GETCURSEL, 0, 0), 0);
     if (fps == CB_ERR)
         fps = 60;
+    int langSel = (int)SendMessageW(ui->langCombo, CB_GETCURSEL, 0, 0);
+    if (langSel < 0 || langSel >= LANG_COUNT)
+        langSel = ui->lang;
 
     CopyAscii(ui->cfg.profile, sizeof(ui->cfg.profile), "lac");
+    CopyAscii(ui->cfg.language, sizeof(ui->cfg.language), kLangCodes[langSel]);
     CopyAscii(ui->cfg.graphicsApi, sizeof(ui->cfg.graphicsApi), kApiValues[apiSel]);
     CopyAscii(ui->cfg.renderer, sizeof(ui->cfg.renderer),
               ApiIndexUsesVulkan(apiSel) ? kRendererValues[rendSel] : "auto");
@@ -552,8 +921,7 @@ static int ValidateAndSave(UiState *ui)
         return 0;
     if (!LacConfigSave(path, &ui->cfg))
     {
-        MessageBoxW(ui->hwnd,
-                    L"No se pudo guardar PCSettings.json.\nComprueba que la carpeta del juego no sea de solo lectura.",
+        MessageBoxW(ui->hwnd, s->msgSaveFailed,
                     L"Los Angeles Crimes", MB_OK | MB_ICONERROR);
         return 0;
     }
@@ -564,86 +932,144 @@ static int ValidateAndSave(UiState *ui)
 
 static void CreateControls(UiState *ui)
 {
-    AddCtl(ui, L"BUTTON", L"Gráficos", BS_GROUPBOX, 16, 10, 588, 202, 0);
-    AddCtl(ui, L"STATIC", L"API gráfica:", SS_LEFT, 32, 38, 110, 18, 0);
+    const LangStrings *s = S(ui);
+
+    ui->lblLanguage = AddCtl(ui, L"STATIC", s->labelLanguage, SS_LEFT,
+                             32, 17, 90, 18, 0);
+    ui->langCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
+                           126, 13, 170, 200, IDC_LANGUAGE);
+    for (int i = 0; i < LANG_COUNT; ++i)
+        SendMessageW(ui->langCombo, CB_ADDSTRING, 0, (LPARAM)kLangNames[i]);
+    SendMessageW(ui->langCombo, CB_SETCURSEL, (WPARAM)ui->lang, 0);
+
+    ui->gfxGroup = AddCtl(ui, L"BUTTON", s->groupGraphics, BS_GROUPBOX, 16, 42, 588, 208, 0);
+    ui->lblApi = AddCtl(ui, L"STATIC", s->labelApi, SS_LEFT, 32, 70, 110, 18, 0);
     ui->apiCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                          148, 34, 320, 200, IDC_GFX_API);
-    for (int i = 0; i < kApiCount; ++i)
-        SendMessageW(ui->apiCombo, CB_ADDSTRING, 0, (LPARAM)kApiLabels[i]);
-    AddCtl(ui, L"STATIC",
-           L"GLES = Mesa/D3D12 (experimental). D3D11/D3D12/GL Core no tienen shaders.",
-           SS_LEFT, 148, 58, 430, 18, 0);
+                          148, 66, 440, 200, IDC_GFX_API);
+    RebuildApiCombo(ui, 0);
+    ui->apiHint = AddCtl(ui, L"STATIC", s->apiHint, SS_LEFT | SS_NOPREFIX,
+                         148, 90, 440, 32, 0);
 
-    AddCtl(ui, L"STATIC", L"Modo Vulkan (ICD):", SS_LEFT, 32, 86, 114, 18, 0);
+    ui->lblRenderer = AddCtl(ui, L"STATIC", s->labelRenderer, SS_LEFT, 32, 128, 114, 18, 0);
     ui->rendererCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                               148, 82, 320, 200, IDC_RENDERER);
-    for (int i = 0; i < kRendererCount; ++i)
-        SendMessageW(ui->rendererCombo, CB_ADDSTRING, 0, (LPARAM)kRendererLabels[i]);
+                               148, 124, 440, 200, IDC_RENDERER);
+    RebuildRendererCombo(ui, 0);
 
-    AddCtl(ui, L"STATIC", L"Resolución:", SS_LEFT, 32, 122, 110, 18, 0);
+    ui->lblResolution = AddCtl(ui, L"STATIC", s->labelResolution, SS_LEFT, 32, 160, 110, 18, 0);
     ui->presetCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                             148, 118, 150, 200, IDC_PRESET);
-    for (int i = 0; i < kPresetCount; ++i)
-        SendMessageW(ui->presetCombo, CB_ADDSTRING, 0, (LPARAM)kPresetLabels[i]);
+                             148, 156, 150, 200, IDC_PRESET);
+    RebuildPresetCombo(ui, 0);
     ui->widthEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                           312, 118, 64, 24, IDC_WIDTH);
-    AddCtl(ui, L"STATIC", L"x", SS_LEFT, 380, 122, 12, 18, 0);
+                           312, 156, 64, 24, IDC_WIDTH);
+    AddCtl(ui, L"STATIC", L"x", SS_LEFT, 380, 160, 12, 18, 0);
     ui->heightEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                            396, 118, 64, 24, IDC_HEIGHT);
-    AddCtl(ui, L"STATIC", L"ancho x alto", SS_LEFT, 468, 122, 120, 18, 0);
+                            396, 156, 64, 24, IDC_HEIGHT);
+    ui->lblResolutionHint = AddCtl(ui, L"STATIC", s->resolutionHint, SS_LEFT,
+                                   468, 160, 120, 18, 0);
     SendMessageW(ui->widthEdit, EM_SETLIMITTEXT, 5, 0);
     SendMessageW(ui->heightEdit, EM_SETLIMITTEXT, 5, 0);
 
-    ui->fullscreenCheck = AddCtl(ui, L"BUTTON", L"Pantalla completa al iniciar",
-                                 BS_AUTOCHECKBOX | WS_TABSTOP, 148, 152, 320, 20, IDC_FULLSCREEN);
+    ui->fullscreenCheck = AddCtl(ui, L"BUTTON", s->fullscreen,
+                                 BS_AUTOCHECKBOX | WS_TABSTOP, 148, 188, 320, 20, IDC_FULLSCREEN);
 
-    AddCtl(ui, L"STATIC", L"Límite de FPS:", SS_LEFT, 32, 184, 110, 18, 0);
+    ui->lblFps = AddCtl(ui, L"STATIC", s->labelFps, SS_LEFT, 32, 218, 110, 18, 0);
     ui->fpsCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                          148, 180, 100, 200, IDC_FPS);
-    for (int i = 0; i < kFpsCount; ++i)
-    {
-        int item = (int)SendMessageW(ui->fpsCombo, CB_ADDSTRING, 0, (LPARAM)kFpsLabels[i]);
-        SendMessageW(ui->fpsCombo, CB_SETITEMDATA, (WPARAM)item, (LPARAM)kFpsValues[i]);
-    }
-    AddCtl(ui, L"STATIC", L"Volumen:", SS_LEFT, 270, 184, 70, 18, 0);
+                          148, 214, 100, 200, IDC_FPS);
+    RebuildFpsCombo(ui, 60);
+    ui->lblVolume = AddCtl(ui, L"STATIC", s->labelVolume, SS_LEFT, 270, 218, 70, 18, 0);
     ui->volumeEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                            344, 180, 64, 24, IDC_VOLUME);
+                            344, 214, 64, 24, IDC_VOLUME);
     SendMessageW(ui->volumeEdit, EM_SETLIMITTEXT, 8, 0);
-    AddCtl(ui, L"STATIC", L"0.0 a 1.0", SS_LEFT, 416, 184, 120, 18, 0);
+    ui->lblVolumeHint = AddCtl(ui, L"STATIC", s->volumeHint, SS_LEFT, 416, 218, 120, 18, 0);
 
-    AddCtl(ui, L"BUTTON", L"Controles", BS_GROUPBOX, 16, 220, 588, 328, 0);
-    AddCtl(ui, L"STATIC", L"Acción — tecla asignada", SS_LEFT, 32, 244, 300, 18, 0);
+    ui->controlsGroup = AddCtl(ui, L"BUTTON", s->groupControls, BS_GROUPBOX, 16, 258, 588, 328, 0);
+    ui->lblActionHeader = AddCtl(ui, L"STATIC", s->actionHeader, SS_LEFT, 32, 282, 300, 18, 0);
     ui->actionList = AddCtl(ui, L"LISTBOX", L"",
                             LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP,
-                            32, 266, 355, 226, IDC_ACTIONS);
-    AddCtl(ui, L"BUTTON", L"Cambiar tecla...", BS_PUSHBUTTON | WS_TABSTOP,
-           400, 266, 188, 30, IDC_CHANGE_KEY);
-    AddCtl(ui, L"BUTTON", L"Restablecer este control", BS_PUSHBUTTON | WS_TABSTOP,
-           400, 302, 188, 30, IDC_RESET_ONE);
-    AddCtl(ui, L"BUTTON", L"Restablecer todos", BS_PUSHBUTTON | WS_TABSTOP,
-           400, 338, 188, 30, IDC_RESET_ALL);
-    AddCtl(ui, L"STATIC",
-           L"Selecciona una acción, pulsa «Cambiar tecla» y luego pulsa la nueva tecla o botón del ratón.\n\nEsc cancela el cambio.",
-           SS_LEFT, 400, 378, 188, 120, 0);
+                            32, 304, 355, 226, IDC_ACTIONS);
+    ui->btnChangeKey = AddCtl(ui, L"BUTTON", s->btnChangeKey, BS_PUSHBUTTON | WS_TABSTOP,
+                              400, 304, 188, 30, IDC_CHANGE_KEY);
+    ui->btnResetOne = AddCtl(ui, L"BUTTON", s->btnResetOne, BS_PUSHBUTTON | WS_TABSTOP,
+                             400, 340, 188, 30, IDC_RESET_ONE);
+    ui->btnResetAll = AddCtl(ui, L"BUTTON", s->btnResetAll, BS_PUSHBUTTON | WS_TABSTOP,
+                             400, 376, 188, 30, IDC_RESET_ALL);
+    ui->lblControlsHint = AddCtl(ui, L"STATIC", s->controlsHint, SS_LEFT,
+                                 400, 416, 188, 120, 0);
 
-    AddCtl(ui, L"STATIC", L"Sensibilidad (0.05 a 10):", SS_LEFT, 32, 510, 155, 18, 0);
+    ui->lblSensitivity = AddCtl(ui, L"STATIC", s->labelSensitivity, SS_LEFT,
+                                32, 548, 155, 18, 0);
     ui->sensEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                          192, 506, 58, 24, IDC_SENS);
+                          192, 544, 58, 24, IDC_SENS);
     SendMessageW(ui->sensEdit, EM_SETLIMITTEXT, 8, 0);
-    ui->invertCheck = AddCtl(ui, L"BUTTON", L"Invertir eje Y", BS_AUTOCHECKBOX | WS_TABSTOP,
-                             264, 508, 150, 20, IDC_INVERT);
+    ui->invertCheck = AddCtl(ui, L"BUTTON", s->invertY, BS_AUTOCHECKBOX | WS_TABSTOP,
+                             264, 546, 150, 20, IDC_INVERT);
 
-    ui->statusLabel = AddCtl(ui, L"STATIC", L"Listo. Los cambios se guardan al pulsar Jugar.",
-                             SS_LEFT | SS_NOPREFIX, 16, 558, 588, 22, 0);
-    ui->playButton = AddCtl(ui, L"BUTTON", L"Jugar", BS_DEFPUSHBUTTON | WS_TABSTOP,
-                            408, 590, 92, 32, IDOK);
-    AddCtl(ui, L"BUTTON", L"Salir", BS_PUSHBUTTON | WS_TABSTOP,
-           512, 590, 92, 32, IDCANCEL);
+    ui->statusLabel = AddCtl(ui, L"STATIC", s->statusReady,
+                             SS_LEFT | SS_NOPREFIX, 16, 594, 588, 22, 0);
+    ui->playButton = AddCtl(ui, L"BUTTON", s->btnPlay, BS_DEFPUSHBUTTON | WS_TABSTOP,
+                            408, 626, 92, 32, IDOK);
+    ui->exitButton = AddCtl(ui, L"BUTTON", s->btnExit, BS_PUSHBUTTON | WS_TABSTOP,
+                            512, 626, 92, 32, IDCANCEL);
+}
+
+static void ApplyLanguage(UiState *ui, int lang)
+{
+    if (lang < 0 || lang >= LANG_COUNT)
+        lang = LANG_ES;
+
+    int apiSel = (int)SendMessageW(ui->apiCombo, CB_GETCURSEL, 0, 0);
+    int rendSel = (int)SendMessageW(ui->rendererCombo, CB_GETCURSEL, 0, 0);
+    int presetSel = (int)SendMessageW(ui->presetCombo, CB_GETCURSEL, 0, 0);
+    int fpsSel = (int)SendMessageW(ui->fpsCombo, CB_GETCURSEL, 0, 0);
+    int fpsVal = fpsSel >= 0
+                     ? (int)SendMessageW(ui->fpsCombo, CB_GETITEMDATA, (WPARAM)fpsSel, 0)
+                     : ui->cfg.fpsLimit;
+    if (fpsVal == CB_ERR)
+        fpsVal = ui->cfg.fpsLimit;
+    int actionSel = (int)SendMessageW(ui->actionList, LB_GETCURSEL, 0, 0);
+
+    ui->lang = lang;
+    CopyAscii(ui->cfg.language, sizeof(ui->cfg.language), kLangCodes[lang]);
+    const LangStrings *s = S(ui);
+
+    SetWindowTextW(ui->hwnd, s->windowTitle);
+    SetWindowTextW(ui->lblLanguage, s->labelLanguage);
+    SendMessageW(ui->langCombo, CB_SETCURSEL, (WPARAM)lang, 0);
+    SetWindowTextW(ui->gfxGroup, s->groupGraphics);
+    SetWindowTextW(ui->lblApi, s->labelApi);
+    SetWindowTextW(ui->apiHint, s->apiHint);
+    SetWindowTextW(ui->lblRenderer, s->labelRenderer);
+    SetWindowTextW(ui->lblResolution, s->labelResolution);
+    SetWindowTextW(ui->lblResolutionHint, s->resolutionHint);
+    SetWindowTextW(ui->fullscreenCheck, s->fullscreen);
+    SetWindowTextW(ui->lblFps, s->labelFps);
+    SetWindowTextW(ui->lblVolume, s->labelVolume);
+    SetWindowTextW(ui->lblVolumeHint, s->volumeHint);
+    SetWindowTextW(ui->controlsGroup, s->groupControls);
+    SetWindowTextW(ui->lblActionHeader, s->actionHeader);
+    SetWindowTextW(ui->btnChangeKey, s->btnChangeKey);
+    SetWindowTextW(ui->btnResetOne, s->btnResetOne);
+    SetWindowTextW(ui->btnResetAll, s->btnResetAll);
+    SetWindowTextW(ui->lblControlsHint, s->controlsHint);
+    SetWindowTextW(ui->lblSensitivity, s->labelSensitivity);
+    SetWindowTextW(ui->invertCheck, s->invertY);
+    SetWindowTextW(ui->playButton, s->btnPlay);
+    SetWindowTextW(ui->exitButton, s->btnExit);
+
+    RebuildApiCombo(ui, apiSel);
+    RebuildRendererCombo(ui, rendSel);
+    RebuildPresetCombo(ui, presetSel);
+    RebuildFpsCombo(ui, fpsVal);
+    RefreshActionList(ui, actionSel);
+    SetStatus(ui, s->statusReady);
+    UpdateRendererAvailability(ui);
 }
 
 static void LoadIntoControls(UiState *ui)
 {
     ui->loading = 1;
+    ui->lang = LanguageFromCode(ui->cfg.language);
+    SendMessageW(ui->langCombo, CB_SETCURSEL, (WPARAM)ui->lang, 0);
     SendMessageW(ui->apiCombo, CB_SETCURSEL, 0, 0);
     ComboSelectValue(ui->apiCombo, ui->cfg.graphicsApi, kApiValues, kApiCount);
     SendMessageW(ui->rendererCombo, CB_SETCURSEL, 0, 0);
@@ -652,40 +1078,7 @@ static void LoadIntoControls(UiState *ui)
     SetResolutionEdits(ui, ui->cfg.width, ui->cfg.height);
     SendMessageW(ui->fullscreenCheck, BM_SETCHECK,
                  ui->cfg.fullscreen ? BST_CHECKED : BST_UNCHECKED, 0);
-
-    int fpsSel = 0;
-    for (int i = 0; i < kFpsCount; ++i)
-    {
-        if (kFpsValues[i] == ui->cfg.fpsLimit)
-        {
-            fpsSel = i;
-            break;
-        }
-    }
-    int count = (int)SendMessageW(ui->fpsCombo, CB_GETCOUNT, 0, 0);
-    if (fpsSel == 0 && kFpsValues[0] != ui->cfg.fpsLimit && ui->cfg.fpsLimit > 0)
-    {
-        wchar_t buf[32];
-        swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%d", ui->cfg.fpsLimit);
-        int item = (int)SendMessageW(ui->fpsCombo, CB_ADDSTRING, 0, (LPARAM)buf);
-        SendMessageW(ui->fpsCombo, CB_SETITEMDATA, (WPARAM)item, (LPARAM)ui->cfg.fpsLimit);
-        fpsSel = item;
-    }
-    else if (fpsSel == 0 && ui->cfg.fpsLimit == 0)
-    {
-        fpsSel = -1;
-        for (int i = 0; i < count; ++i)
-        {
-            if ((int)SendMessageW(ui->fpsCombo, CB_GETITEMDATA, (WPARAM)i, 0) == 0)
-            {
-                fpsSel = i;
-                break;
-            }
-        }
-        if (fpsSel < 0)
-            fpsSel = 0;
-    }
-    SendMessageW(ui->fpsCombo, CB_SETCURSEL, (WPARAM)fpsSel, 0);
+    RebuildFpsCombo(ui, ui->cfg.fpsLimit);
 
     wchar_t buf[64];
     FormatEditDouble(ui->cfg.volume, buf, (int)(sizeof(buf) / sizeof(buf[0])));
@@ -698,6 +1091,7 @@ static void LoadIntoControls(UiState *ui)
     UpdateRendererAvailability(ui);
     ui->loading = 0;
     UpdatePresetSelection(ui);
+    SetStatus(ui, S(ui)->statusReady);
 }
 
 static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -711,8 +1105,10 @@ static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)ui);
         ui->hwnd = hwnd;
         ui->font = CreateUiFont();
+        ui->lang = LanguageFromCode(ui->cfg.language);
         CreateControls(ui);
         LoadIntoControls(ui);
+        SetWindowTextW(hwnd, S(ui)->windowTitle);
         SetFocus(ui->playButton);
         return 0;
     }
@@ -739,16 +1135,24 @@ static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             DestroyWindow(hwnd);
             return 0;
         }
+        if (id == IDC_LANGUAGE && code == CBN_SELCHANGE)
+        {
+            int sel = (int)SendMessageW(ui->langCombo, CB_GETCURSEL, 0, 0);
+            if (sel >= 0 && sel < LANG_COUNT && sel != ui->lang)
+                ApplyLanguage(ui, sel);
+            return 0;
+        }
         if (id == IDC_GFX_API && code == CBN_SELCHANGE)
         {
             int sel = (int)SendMessageW(ui->apiCombo, CB_GETCURSEL, 0, 0);
             UpdateRendererAvailability(ui);
-            if (sel == 1)
-                SetStatus(ui, L"GLES 3.0 usa Mesa sobre D3D12 (experimental); pulsa Jugar para probarlo.");
+            const LangStrings *s = S(ui);
+            if (sel >= 0 && sel < kApiCount && strcmp(kApiValues[sel], "gles") == 0)
+                SetStatus(ui, s->msgApiGles);
             else if (!ApiIndexUsesVulkan(sel))
-                SetStatus(ui, L"Esta API no trae shaders en el juego; usa Vulkan o GLES 3.0.");
+                SetStatus(ui, s->msgApiNoShaders);
             else
-                SetStatus(ui, L"Vulkan usa la GPU; el modo de ICD se elige en «Modo Vulkan (ICD)».");
+                SetStatus(ui, s->msgApiVulkan);
             return 0;
         }
         if (id == IDC_PRESET && code == CBN_SELCHANGE)
@@ -773,7 +1177,7 @@ static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             int sel = (int)SendMessageW(ui->actionList, LB_GETCURSEL, 0, 0);
             if (sel < 0 || sel >= LAC_ACTION_COUNT)
             {
-                SetStatus(ui, L"Selecciona primero una acción de la lista.");
+                SetStatus(ui, S(ui)->msgSelectAction);
                 return 0;
             }
             LacConfig def;
@@ -783,15 +1187,15 @@ static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 CopyAscii(ui->cfg.actions[sel][k], LAC_KEY_NAME_MAX, def.actions[sel][k]);
             RefreshActionList(ui, sel);
             wchar_t status[200];
-            swprintf(status, sizeof(status) / sizeof(status[0]),
-                     L"Control restablecido: %ls.", LacActionLabels[sel]);
+            swprintf(status, sizeof(status) / sizeof(status[0]), S(ui)->msgResetOne,
+                     ActionLabel(ui, sel));
             SetStatus(ui, status);
             return 0;
         }
         if (id == IDC_RESET_ALL && code == BN_CLICKED)
         {
-            if (MessageBoxW(hwnd, L"¿Restablecer todos los controles a los valores por defecto?",
-                            L"Restablecer controles", MB_YESNO | MB_ICONQUESTION) == IDYES)
+            if (MessageBoxW(hwnd, S(ui)->msgResetAllConfirm, S(ui)->msgResetAllTitle,
+                            MB_YESNO | MB_ICONQUESTION) == IDYES)
             {
                 LacConfig def;
                 LacConfigDefaults(&def);
@@ -802,7 +1206,7 @@ static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                         CopyAscii(ui->cfg.actions[i][k], LAC_KEY_NAME_MAX, def.actions[i][k]);
                 }
                 RefreshActionList(ui, 0);
-                SetStatus(ui, L"Controles restablecidos a los valores por defecto.");
+                SetStatus(ui, S(ui)->msgResetAllDone);
             }
             return 0;
         }
@@ -847,6 +1251,7 @@ int LacShowLauncherMenu(HINSTANCE instance, const wchar_t *folder)
         LacConfigLoad(path, &ui.cfg);
     else
         LacConfigDefaults(&ui.cfg);
+    ui.lang = LanguageFromCode(ui.cfg.language);
 
     WNDCLASSEXW wc;
     memset(&wc, 0, sizeof(wc));
@@ -872,7 +1277,7 @@ int LacShowLauncherMenu(HINSTANCE instance, const wchar_t *folder)
         x = 0;
     if (y < 0)
         y = 0;
-    HWND hwnd = CreateWindowExW(0, L"LacLauncherMenu", L"Los Angeles Crimes - Configuración",
+    HWND hwnd = CreateWindowExW(0, L"LacLauncherMenu", S(&ui)->windowTitle,
                                 style, x, y, w, h, NULL, NULL, instance, &ui);
     if (!hwnd)
         return 0;

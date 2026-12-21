@@ -1470,3 +1470,50 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   T25/T26, `docs/AGENT_HANDOFF.md` §4s, `soporte_vulkan/README.md` y
   `README.md`; sincronizado `port_lac_pc_repo` con commit+push a `main`.
   **Sin ZIP** (regla vigente).
+
+## 2026-12-21 — Sesión 20: T27 lanzador con GLES recomendada por defecto, aviso de APIs inestables y UI multiidioma (es/en/pt)
+
+- **Petición del usuario**: «Asi como está, en GLES 3.0 (MESA/D3D12) FUNCIONA
+  PERFECTO, coloca esa como recomendada, y despues las despues como inestable,
+  que son experimentales y que tienen muchos crasheos. Pon una opción para
+  cambiar de idioma, traduce la UI de las configuraciones a: Ingles, portugues
+  (y español que ya está)».
+- **Cambios en el lanzador** (`soporte_vulkan/launcher_ui.c`,
+  `launcher_config.c/.h`, `launcher.c`):
+  - Orden de APIs: `gles`, `vulkan`, `d3d11`, `d3d12`, `glcore`, `auto`.
+    Etiquetas: «GLES 3.0 (Mesa/D3D12) — recomendada»; el resto «inestable,
+    experimental» (D3D11/D3D12/GL Core «sin shaders»; Auto «inestable»).
+    Aviso: «GLES 3.0 (Mesa/D3D12): recomendada (estable). Las demás APIs son
+    inestables/experimentales y tienen muchos crasheos.». Mensajes de estado
+    y `GraphicsApiName` coherentes.
+  - `LacConfigDefaults`/`LacConfigSave`/`LoadGraphicsApi` y fallbacks usan
+    `gles` por defecto; el aviso de archivos Mesa ausentes ya no sugiere
+    Vulkan.
+  - Nuevo combo «Idioma:» (Español/English/Português) arriba a la izquierda,
+    cliente 620x676; `ApplyLanguage()` traduce toda la UI en caliente
+    (etiquetas, botones, combos, 21 acciones, 29 teclas/ratón, estados,
+    avisos y validaciones) conservando la selección. `LacConfig` añade
+    `char language[16]`, leído/escrito como `"language"` en
+    `PCSettings.json` (por defecto `"es"`; `pc_input.cpp` ignora la clave).
+- **Compilación y copia**: `build_launcher.cmd` OK; `LAC.exe` 227.840 B SHA1
+  `5b0d83eff2d24bb55544aab311ce0493e3eba0df`, copiado a
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Sin rebuild de
+  Rust/`GameAssembly.dll`/`UnityPlayer.dll`/`opengl32.dll`.
+- **Pruebas**:
+  - En vivo con `LAC.exe` T27 en carpeta de prueba aislada
+    (`Temp/opencode/launcher_test`): capturas reales de la UI en español,
+    English y Português (clic real en el combo de idioma), sin solapes;
+    combo de API abierto con GLES recomendada primera y el resto
+    inestables/experimentales; al elegir Vulkan aparece el aviso y se habilita
+    «Modo Vulkan (ICD)». El proceso de prueba se cerró al terminar.
+  - Harness `test_config.exe` (sandbox): defaults `language=es`/
+    `graphicsApi=gles`; guardar/cargar `pt`/`vulkan`/`gpu` y `en`/`gles`
+    conservando el resto de ajustes.
+  - `dist/LosAngelesCrimes-PC/PCSettings.json` sigue en `"graphicsApi":
+    "gles"` (SHA1 `52393b88cff204139cf4ef30f6f10aa3721d97e0`, cambio del
+    usuario desde el menú T26; sin `"language"` hasta que se pulse «Jugar»).
+    La partida en curso del usuario no se cerró.
+- **Documentación y repo**: `docs/PATCHES.md` §37, `docs/TODO_BUGS_2026-12-19.md`
+  T27, `docs/AGENT_HANDOFF.md` §4t, `soporte_vulkan/README.md` y `README.md`;
+  sincronizado `port_lac_pc_repo` con commit+push a `main`. **Sin ZIP**
+  (regla vigente).

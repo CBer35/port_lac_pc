@@ -28,18 +28,32 @@ otra persona pueda continuar el trabajo.
   cierre con X (`PostQuitMessage(0)` en `WM_DESTROY`: el proceso termina en
   ~2–4 s). `lac_windowing.dll` 130.560 B SHA1
   `5805bc8bb153671789b49ef6fc3f71f4bce00a45`.
+- **T27 (2026-12-21, probado en vivo)**: el usuario confirmó que GLES 3.0
+  (Mesa/D3D12) «funciona perfecto»; pasa a ser la **API recomendada y por
+  defecto** (`LacConfigDefaults`, `LoadGraphicsApi`, fallback y
+  `dist/LosAngelesCrimes-PC/PCSettings.json` en `"graphicsApi": "gles"`). El
+  resto de APIs se muestran en el menú como **inestables/experimentales con
+  crasheos**: Vulkan «inestable, experimental», Direct3D 11/12 y OpenGL Core
+  «inestable, experimental (sin shaders)», Auto «inestable», con aviso bajo el
+  combo. El lanzador añade un selector de **idioma** arriba a la izquierda
+  (Español / English / Português) que traduce toda la UI en caliente (etiquetas,
+  botones, combos, 21 acciones, teclas/ratón, estados, avisos y validaciones)
+  y guarda `"language": "es"|"en"|"pt"` en `PCSettings.json` (por defecto
+  `es`; `pc_input.cpp` ignora la clave). `LAC.exe` 227.840 B SHA1
+  `5b0d83eff2d24bb55544aab311ce0493e3eba0df`, copiado a
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Capturas reales de la
+  UI en es/en/pt, combo de API y harness `test_config.exe` OK. Detalle en
+  `docs/PATCHES.md` §37 y `docs/AGENT_HANDOFF.md` §4t.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
-  `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`vulkan`, `gles`,
-  `auto`, y `d3d11`/`d3d12`/`glcore` experimentales). Se probaron todos en la
-  Intel HD 620: **solo Vulkan abre el juego**; `-force-gles` (OpenGL ES 3 sobre
-  WGL, también variantes 2.0/3.0/3.1/3.2 y `-force-desktop-glcontext`) crashea a
-  los ~1,8–2,0 s dentro del compilador OpenGL del driver Intel (`igc64`,
-  `C0000005`/`0xC0000374`) antes de crear el swapchain; D3D11 y GL Core abren
-  ventana pero no tienen shaders en los datos (plataforma 4/15 ausente; pantalla
-  magenta); D3D12 falla el dispositivo (`0x887e0003`) y cae a Vulkan. Por eso la
-  build distribuible volvió a `"graphicsApi": "vulkan"` (añade `-force-vulkan` +
-  flags T21) y `LAC.exe` sin argumentos abre el juego y llega a partida; el
-  selector se conserva para pruebas futuras.
+  `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
+  `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:
+  el `-force-gles` nativo (OpenGL ES 3 sobre WGL del driver Intel, variantes
+  2.0/3.0/3.1/3.2 y `-force-desktop-glcontext`) crashea a los ~1,8–2,0 s en
+  `igc64` (`C0000005`/`0xC0000374`); D3D11 y GL Core abren ventana pero no
+  tienen shaders en los datos (plataforma 4/15 ausente; pantalla magenta);
+  D3D12 falla el dispositivo (`0x887e0003`) y cae a Vulkan. Desde T24 GLES 3.0
+  se ejecuta sobre Mesa/D3D12 (ver abajo), que es la opción recomendada desde
+  T27; Vulkan rinde más pero es inestable/experimental.
 - **Menú gráfico al iniciar (T23)**: al abrir `LAC.exe` sin flags aparece una
   ventana Win32 sencilla («Los Angeles Crimes - Configuración») para elegir API
   gráfica y modo Vulkan, resolución/pantalla completa, límite de FPS, volumen,
@@ -62,7 +76,7 @@ otra persona pueda continuar el trabajo.
   (`(255,2,2)`), ~390 fps triviales; lanzador probado 36/36 con stub. La
   carpeta `dist/LosAngelesCrimes-PC/` añade `opengl32.dll`,
   `D3D12\D3D12Core.dll`, `licenses/` (Mesa MIT/SGI-B, Microsoft DirectX/Agility)
-  y `PCSettings.json` con `graphicsApi: "gles"` + `renderer: "auto"` (hasta T26); sin ZIP.
+  y `PCSettings.json` con `graphicsApi: "gles"` + `renderer: "auto"` (sin ZIP).
   Detalle en `docs/PATCHES.md` §34 y `docs/AGENT_HANDOFF.md` §4q.
 - **Snapshot T24 (2026-12-21)**: copia completa de la versión GLES/Mesa-D3D12
   funcionando en
@@ -78,13 +92,14 @@ otra persona pueda continuar el trabajo.
   seguidos en partida sin crash ni `Crash_*` nuevos. Las
   opciones Mesa probadas (`wgl_frame_latency`, `wgl_swap_interval`,
   `mesa_glthread`) no mejoraron GLES y zink no es usable con WGL en este build.
-  Por eso `dist/LosAngelesCrimes-PC/PCSettings.json` vuelve a
-  `"graphicsApi": "vulkan"` + `"renderer": "auto"` (752 B SHA1
-  `7c4a7bc47655230be4c9084034e6be6910562b74`; GLES sigue en el menú como
-  alternativa estable) y el lanzador fija prioridad High al juego
-  (`LAC_NO_HIGH_PRIORITY=1` lo evita). `LAC.exe` 209.920 B SHA1
-  `91eb341cef67a7c84c67365df930aede3e30e220`. Detalle en `docs/PATCHES.md` §36
-  y `docs/AGENT_HANDOFF.md` §4s.
+  El lanzador fija prioridad High al juego (`LAC_NO_HIGH_PRIORITY=1` lo evita).
+  Aunque en T26 se puso Vulkan por defecto por su rendimiento, el usuario
+  reportó crasheos y confirmó GLES como estable; desde T27
+  `dist/LosAngelesCrimes-PC/PCSettings.json` está en `"graphicsApi": "gles"`
+  (SHA1 `52393b88cff204139cf4ef30f6f10aa3721d97e0`, cambio hecho por el usuario
+  desde el menú; sin `"language"` hasta pulsar «Jugar» con el `LAC.exe` T27).
+  `LAC.exe` 227.840 B SHA1 `5b0d83eff2d24bb55544aab311ce0493e3eba0df`.
+  Detalle en `docs/PATCHES.md` §36–§37 y `docs/AGENT_HANDOFF.md` §4s–§4t.
 - **T21 (con Vulkan/auto)**: parpadeo/alternancia entre el fotograma anterior y
   el actual con audio funcionando, bugs gráficos persistentes y `Crash!!!` en
   `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers secundarios desde Unity).
@@ -99,9 +114,10 @@ otra persona pueda continuar el trabajo.
   Ese crash fue anterior a T24, cuando aún se cargaban capas Vulkan implícitas
   de terceros (TikTok LIVE, Steam×2, RTSS, OBS×2); desde T24 se define
   `VK_LOADER_LAYERS_DISABLE=~all~` y en T26 Vulkan aguantó 12 min seguidos en
-  partida sin crash. Si reapareciera, GLES-Mesa/D3D12 es la alternativa estable
-  en el menú. Ver `docs/TODO_BUGS_2026-12-19.md` (T20–T26), `docs/PATCHES.md`
-  §30–§36 y `soporte_vulkan/README.md`.
+  partida sin crash. Pero el usuario reporta crasheos con Vulkan y las demás
+  APIs experimentales; desde T27 GLES 3.0 con Mesa/D3D12 es la recomendada y
+  estable en el menú. Ver `docs/TODO_BUGS_2026-12-19.md` (T20–T27),
+  `docs/PATCHES.md` §30–§37 y `soporte_vulkan/README.md`.
 - **Empaquetado (regla vigente desde 2026-12-20)**: no regenerar ni comprimir
   `dist/LosAngelesCrimes-PC.zip` hasta que el usuario determine que hay una
   versión estable. El entregable de prueba es solo la carpeta
