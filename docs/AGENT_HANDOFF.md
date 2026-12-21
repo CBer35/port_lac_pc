@@ -1,7 +1,8 @@
 # Handoff para un agente nuevo — Port nativo de Los Angeles Crimes (LAC) a Windows x64
 
-> Última actualización: 2026-12-20 (sesión 14: T21, flags Vulkan por argv en el lanzador;
-> ver §4n). Las sesiones 12–13 (T16–T20) están en §4l y §4m.
+> Última actualización: 2026-12-20 (sesión 17: T24, GLES 3.0 con Mesa/D3D12 y
+> capas Vulkan desactivadas; ver §4q). Las sesiones 12–16 (T16–T23) están en
+> §4l–§4p.
 > Si algo no coincide con el estado real de los archivos, prevalece el estado de
 > los archivos y `docs/BITACORA.md`.
 > Las secciones 4–4h describen el historial de las sesiones 1–8; para el estado

@@ -1,21 +1,38 @@
-Componentes de terceros incluidos para compatibilidad con equipos sin Vulkan hardware
-=====================================================================================
+Componentes de terceros incluidos para compatibilidad grafica en Windows
+=========================================================================
 
-Este paquete incluye, sin modificar su código salvo el empaquetado, los siguientes
-componentes de código abierto bajo la licencia Apache 2.0:
+Este paquete incluye, sin modificar su codigo salvo el empaquetado, los
+siguientes componentes de terceros:
+
+- Mesa 26.3.2 (opengl32.dll): implementacion libre de OpenGL/OpenGL ES (WGL).
+  Copyright (C) 1999-2026 Mesa 3D authors and contributors.
+  https://www.mesa3d.org/  -  https://gitlab.freedesktop.org/mesa/mesa
+  La biblioteca principal de Mesa usa la licencia MIT; algunos componentes
+  usan SGI Free Software License B 2.0 u otras licencias permisivas.
+  Textos completos en licenses/Mesa-LICENSE.txt.
+
+- DirectX 12 Agility SDK 1.618.5 (D3D12\D3D12Core.dll):
+  Copyright (c) Microsoft Corporation.
+  Se distribuye bajo los terminos de MICROSOFT DIRECTX y la licencia MIT
+  para codigo; el texto incluye la clausula DISTRIBUTABLE CODE que permite
+  redistribuirlo con la aplicacion.
+  Textos completos en licenses/Microsoft-DirectX-AgilitySDK-LICENSE.txt y
+  licenses/Microsoft-DirectX-AgilitySDK-LICENSE-CODE.txt.
 
 - SwiftShader (vk_swiftshader.dll y vk_swiftshader_icd.json):
-  implementación de Vulkan por CPU. Copyright The SwiftShader Authors.
-  https://github.com/google/swiftshader
+  implementacion de Vulkan por CPU (modo opcional "Solo CPU"). Copyright The
+  SwiftShader Authors. https://github.com/google/swiftshader
 
 - Vulkan Loader (vulkan-1.dll): cargador de Khronos.
   Copyright 2016-2024 The Khronos Group Inc.
   https://github.com/KhronosGroup/Vulkan-Loader
 
+SwiftShader y Vulkan Loader se distribuyen bajo la licencia Apache 2.0
+(texto completo mas abajo).
+
 El motor del juego (UnityPlayer.dll) se distribuye con una tabla de preferencia de
 dispositivos Vulkan ligeramente ajustada para permitir dispositivos de tipo CPU
 (SwiftShader) cuando no hay GPU Vulkan disponible; el resto del archivo no cambia.
 
-Texto completo de la licencia Apache 2.0:
+Texto completo de la licencia Apache 2.0 (SwiftShader y Vulkan Loader):
 =====================================================================================
-

@@ -3,22 +3,29 @@
 //   gráfico (launcher_ui.c) para elegir API gráfica, resolución, pantalla
 //   completa, FPS, volumen, sensibilidad y controles; al pulsar "Jugar" guarda
 //   PCSettings.json y continúa con el lanzamiento normal.
-// - Lee "renderer" de PCSettings.json (junto a LAC.exe):
+// - Lee "renderer" de PCSettings.json (junto a LAC.exe) **solo si la API
+//   efectiva usa Vulkan** (vulkan/auto o flag -force-vulkan):
 //     "auto" (por defecto): añade SwiftShader como ICD adicional mediante
 //       VK_ADD_DRIVER_FILES; Unity usa la GPU Vulkan nativa si existe
 //       (preferencia discrete > integrated > virtual > CPU) y cae a SwiftShader
 //       solo cuando no hay ningún dispositivo Vulkan hardware utilizable.
 //     "gpu" (o "vulkan"): no añade SwiftShader; usa solo los ICD del sistema.
 //     "swiftshader" (o "cpu"): fuerza solo el ICD local vk_swiftshader_icd.json.
+// - Desactiva las capas Vulkan implícitas de terceros (OBS, RTSS, TikTok...)
+//   con VK_LOADER_LAYERS_DISABLE=~all~ si el usuario no definió esa variable;
+//   LAC_KEEP_VK_LAYERS=1 lo anula.
 // - Lee "graphicsApi" de PCSettings.json o la variable LAC_GRAPHICS_API:
-//     "vulkan" (por defecto, único que ha abierto el juego en la Intel HD 620):
-//       añade -force-vulkan y los flags Vulkan seguros de T21.
-//     "gles": añade -force-gles (OpenGL ES 3 sobre WGL; crashea en esta GPU).
+//     "vulkan" (por defecto en el código): añade -force-vulkan y los flags
+//       Vulkan seguros de T21.
+//     "gles": OpenGL ES 3.0 con Mesa 26.3.2 local (opengl32.dll) sobre D3D12
+//       (D3D12\D3D12Core.dll 1.618.5): añade -force-gles30 y
+//       GALLIUM_DRIVER=d3d12. Evita el driver Vulkan/Intel y su crash en
+//       igvk64; requiere ambos archivos junto a LAC.exe.
 //     "d3d11"/"d3d12"/"glcore": experimental, añade -force-gfx-without-build
 //       (el build del juego no trae shaders para estas APIs).
 //     "auto": no fuerza API (manda boot.config; en la dist, Vulkan con T21).
-//   Un flag -force-vulkan/-force-gles/-force-d3d*/-force-glcore pasado a LAC.exe
-//   tiene prioridad sobre la configuración.
+//   Un flag -force-vulkan/-force-gles*/-force-d3d*/-force-glcore pasado a LAC.exe
+//   tiene prioridad sobre la configuración (p. ej. -force-gles30 manual).
 // - Arranca LACGame.exe (el reproductor Unity original) con los mismos
 //   argumentos y directorio de trabajo.
 // - Con "-console" muestra en una consola, en tiempo real, los registros de
@@ -159,7 +166,9 @@ static RendererMode LoadRendererMode(const wchar_t *folder)
 static int TryParseGraphicsApi(const char *value, GraphicsApi *out)
 {
     if (SameText(value, "gles") || SameText(value, "opengles") ||
-        SameText(value, "opengl-es") || SameText(value, "gl"))
+        SameText(value, "opengl-es") || SameText(value, "gl") ||
+        SameText(value, "gles30") || SameText(value, "gles-mesa") ||
+        SameText(value, "gles-d3d12") || SameText(value, "mesa"))
     {
         *out = GFX_GLES;
         return 1;
@@ -227,7 +236,7 @@ static const wchar_t *GraphicsApiName(GraphicsApi api)
 {
     switch (api)
     {
-    case GFX_GLES: return L"OpenGL ES 3 (WGL)";
+    case GFX_GLES: return L"OpenGL ES 3.0 (Mesa/D3D12)";
     case GFX_VULKAN: return L"Vulkan";
     case GFX_D3D11: return L"Direct3D 11 (experimental, sin shaders)";
     case GFX_D3D12: return L"Direct3D 12 (experimental, sin shaders)";
@@ -241,7 +250,7 @@ static const wchar_t *GraphicsApiArgs(GraphicsApi api)
 {
     switch (api)
     {
-    case GFX_GLES: return L"-force-gles";
+    case GFX_GLES: return L"-force-gles30";
     case GFX_VULKAN: return L"-force-vulkan";
     case GFX_D3D11: return L"-force-d3d11 -force-gfx-without-build";
     case GFX_D3D12: return L"-force-d3d12 -force-gfx-without-build";
@@ -492,6 +501,17 @@ static int EnvIsTrue(const wchar_t *name)
     *end = 0;
     return WideEquals(start, L"1") || WideEquals(start, L"true") ||
            WideEquals(start, L"yes") || WideEquals(start, L"on");
+}
+
+// 1 si la variable de entorno está definida (aunque sea vacía).
+static BOOL EnvExists(const wchar_t *name)
+{
+    wchar_t value[2];
+    SetLastError(ERROR_SUCCESS);
+    DWORD len = GetEnvironmentVariableW(name, value, 2);
+    if (len > 0)
+        return TRUE;
+    return GetLastError() != ERROR_ENVVAR_NOT_FOUND;
 }
 
 // Añade texto a una línea de argumentos con un único espacio separador.
@@ -885,39 +905,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
             return 0;
     }
 
-    wchar_t icd[32768];
-    if (swprintf(icd, sizeof(icd) / sizeof(icd[0]), L"%ls\\vk_swiftshader_icd.json", exe) < 0)
-        return 1;
-    const BOOL haveIcd = GetFileAttributesW(icd) != INVALID_FILE_ATTRIBUTES;
-    const RendererMode renderer = LoadRendererMode(exe);
-
-    if (renderer == RENDER_SWIFTSHADER)
-    {
-        if (!haveIcd)
-        {
-            MessageBoxW(NULL, L"No se encuentra vk_swiftshader_icd.json para el render por CPU.",
-                        L"Los Angeles Crimes", MB_OK | MB_ICONERROR);
-            return 1;
-        }
-        // VK_DRIVER_FILES sustituye la búsqueda de ICD del sistema y tiene
-        // prioridad sobre VK_ADD_DRIVER_FILES: queda solo SwiftShader.
-        SetEnvironmentVariableW(L"VK_ADD_DRIVER_FILES", NULL);
-        SetEnvironmentVariableW(L"VK_ICD_FILENAMES", NULL);
-        SetEnvironmentVariableW(L"VK_DRIVER_FILES", icd);
-    }
-    else if (renderer == RENDER_GPU)
-    {
-        // "gpu": no se añade SwiftShader; solo los ICD Vulkan del sistema.
-    }
-    else if (haveIcd)
-    {
-        wchar_t existing[32768];
-        DWORD len = GetEnvironmentVariableW(L"VK_ADD_DRIVER_FILES", existing,
-                                            (DWORD)(sizeof(existing) / sizeof(existing[0])));
-        if (len == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND)
-            SetEnvironmentVariableW(L"VK_ADD_DRIVER_FILES", icd);
-        // Si el usuario ya define VK_ADD_DRIVER_FILES/VK_DRIVER_FILES, se respeta.
-    }
+    // Capas Vulkan implícitas de terceros (OBS, RTSS, TikTok, etc.) fuera por
+    // defecto: aparecían cargadas en todos los crashes de igvk64. Un valor
+    // propio de VK_LOADER_LAYERS_DISABLE o LAC_KEEP_VK_LAYERS=1 tiene prioridad.
+    if (!EnvIsTrue(L"LAC_KEEP_VK_LAYERS") && !EnvExists(L"VK_LOADER_LAYERS_DISABLE"))
+        SetEnvironmentVariableW(L"VK_LOADER_LAYERS_DISABLE", L"~all~");
 
     wchar_t game[32768];
     if (swprintf(game, sizeof(game) / sizeof(game[0]), L"%ls\\LACGame.exe", exe) < 0)
@@ -952,6 +944,77 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
         useVulkanSafe = FALSE;
         effectiveApiName = L"otro (flag en argv)";
     }
+
+    // "gles" del lanzador = OpenGL ES 3.0 sobre Mesa local -> D3D12. Evita el
+    // driver OpenGL/Vulkan de Intel; necesita los dos binarios junto a LAC.exe.
+    if (userGraphicsFlag == 0 && graphicsApi == GFX_GLES)
+    {
+        wchar_t mesaGl[32768];
+        wchar_t d3d12Core[32768];
+        if (swprintf(mesaGl, sizeof(mesaGl) / sizeof(mesaGl[0]),
+                     L"%ls\\opengl32.dll", exe) < 0 ||
+            swprintf(d3d12Core, sizeof(d3d12Core) / sizeof(d3d12Core[0]),
+                     L"%ls\\D3D12\\D3D12Core.dll", exe) < 0 ||
+            GetFileAttributesW(mesaGl) == INVALID_FILE_ATTRIBUTES ||
+            GetFileAttributesW(d3d12Core) == INVALID_FILE_ATTRIBUTES)
+        {
+            MessageBoxW(NULL,
+                        L"El modo GLES 3.0 (Mesa/D3D12) necesita opengl32.dll (Mesa) y "
+                        L"D3D12\\D3D12Core.dll junto a LAC.exe.\n\n"
+                        L"Restaura esos archivos de la carpeta del juego o selecciona Vulkan.",
+                        L"Los Angeles Crimes", MB_OK | MB_ICONERROR);
+            HeapFree(GetProcessHeap(), 0, filteredArgs);
+            return 1;
+        }
+        if (!EnvExists(L"GALLIUM_DRIVER"))
+            SetEnvironmentVariableW(L"GALLIUM_DRIVER", L"d3d12");
+    }
+
+    // El ICD Vulkan (renderer: auto/gpu/swiftshader) solo se configura cuando
+    // la API efectiva puede usar Vulkan; así "swiftshader" no contamina GLES
+    // ni un eventual fallback de D3D11/D3D12/GL Core a Vulkan.
+    if (useVulkanSafe)
+    {
+        wchar_t icd[32768];
+        if (swprintf(icd, sizeof(icd) / sizeof(icd[0]), L"%ls\\vk_swiftshader_icd.json", exe) < 0)
+        {
+            HeapFree(GetProcessHeap(), 0, filteredArgs);
+            return 1;
+        }
+        const BOOL haveIcd = GetFileAttributesW(icd) != INVALID_FILE_ATTRIBUTES;
+        const RendererMode renderer = LoadRendererMode(exe);
+
+        if (renderer == RENDER_SWIFTSHADER)
+        {
+            if (!haveIcd)
+            {
+                MessageBoxW(NULL, L"No se encuentra vk_swiftshader_icd.json para el render por CPU.",
+                            L"Los Angeles Crimes", MB_OK | MB_ICONERROR);
+                HeapFree(GetProcessHeap(), 0, filteredArgs);
+                return 1;
+            }
+            // VK_DRIVER_FILES sustituye la búsqueda de ICD del sistema y tiene
+            // prioridad sobre VK_ADD_DRIVER_FILES: queda solo SwiftShader.
+            SetEnvironmentVariableW(L"VK_ADD_DRIVER_FILES", NULL);
+            SetEnvironmentVariableW(L"VK_ICD_FILENAMES", NULL);
+            SetEnvironmentVariableW(L"VK_DRIVER_FILES", icd);
+        }
+        else if (renderer == RENDER_GPU)
+        {
+            // "gpu": no se añade SwiftShader; solo los ICD Vulkan del sistema.
+        }
+        else if (haveIcd)
+        {
+            wchar_t existing[32768];
+            SetLastError(ERROR_SUCCESS);
+            DWORD len = GetEnvironmentVariableW(L"VK_ADD_DRIVER_FILES", existing,
+                                                (DWORD)(sizeof(existing) / sizeof(existing[0])));
+            if (len == 0 && GetLastError() == ERROR_ENVVAR_NOT_FOUND)
+                SetEnvironmentVariableW(L"VK_ADD_DRIVER_FILES", icd);
+            // Si el usuario ya define VK_ADD_DRIVER_FILES/VK_DRIVER_FILES, se respeta.
+        }
+    }
+
     BOOL ownConsole = FALSE;
     if (consoleMode && !SetupConsole(&ownConsole))
     {

@@ -1526,3 +1526,165 @@ Objetivo: que el usuario pueda cambiar todo lo habitual sin editar
   carpeta `dist/LosAngelesCrimes-PC/` con el ejecutable. El ZIP T23 se eliminó
   para que no quede un paquete obsoleto; el ZIP solo se regenerará cuando el
   usuario lo autorice con una versión estable.
+
+## 34. GLES 3.0 con Mesa 26.3.2 sobre D3D12 y mitigación de capas Vulkan (T24, 2026-12-20)
+
+**Petición del usuario (2026-12-20 ~23:26)**: «Con directx12 se crashea al
+cargar el mapa, con directx11 apenas abrir el juego se pone en pantalla morada y
+no hace nada, con opengles3/core ni abre, con swiftshader: vulkan, corre sin
+crashes, pero a unos 3 fps en promedio, con directx 11/12 mas de lo mismo, 3 fps
+en promedio. Debes arreglar los crasheos con vulkan, o buscar otro motor grafico
+con mejor rendimiento.» Se investigaron las causas ya conocidas y soluciones
+alternativas, y se integró un camino GLES por hardware que no usa el driver
+Vulkan ni el compilador OpenGL de Intel.
+
+### Diagnóstico resumido
+
+- **D3D12 nativo (`-force-d3d12`)**: el juego no encontraba
+  `D3D12\D3D12Core.dll`. `LACGame.exe` exporta `D3D12SDKPath = ".\D3D12\"` y
+  `D3D12SDKVersion = 618`; sin ese archivo, cualquier llamada D3D12 devuelve
+  `0x887e0003` (`D3D12_ERROR_INVALID_REDIST`) y Unity cae a Vulkan/SwiftShader
+  (de ahí los ~3 fps). El log del usuario (`logs/Player_user_2326.log`) muestra
+  `Forcing GfxDevice: Direct3D 12`, `d3d12: failed to create D3D12 device
+  (0x887e0003)`, `Forced GfxDevice 'Direct3D 12' was not built from editor,
+  shaders will not be available` y el fallback a `SwiftShader Device (Subzero)`.
+  Añadir `D3D12Core.dll` 1.618.5 arregla el dispositivo, pero **no** los
+  shaders: los datos del juego solo traen plataformas `GLES3Plus` (66/66
+  shaders) y `Vulkan` (66/66); D3D11, D3D12 y GL Core no tienen shaders
+  compilados (pantalla magenta / «sin shaders»).
+- **GLES nativo de Intel (`-force-gles`/variantes 20/30/31/32)**: usa el
+  `opengl32.dll` del sistema y el compilador de shaders de Intel (`igc64`), que
+  crashea a los ~1,8–2,0 s tras `glDrawElements` antes de crear el swapchain.
+- **Vulkan**: los crashes de `igvk64` (`+0x5BC9E3` ← `+0x56A9D7`, tras
+  `vkCmdExecuteCommands`) ocurrían con capas Vulkan implícitas de terceros
+  cargadas (OBS `graphics-hook64.dll`, TikTok LIVE `game_detour_64.dll`, MSI
+  Afterburner/RTSS `RTSSVkLayer64.dll`). Con SwiftShader (CPU) no crashea pero
+  rinde ~3 fps.
+
+### Solución aplicada: GLES 3.0 → Mesa 26.3.2 → D3D12 hardware
+
+- **Mesa 26.3.2** (`opengl32.dll` WGL, 16.779.264 B, SHA1
+  `096b7a18d11ab78e64107540914a41f1d1dc836e`, build `mesa-d3d12`) implementa
+  OpenGL ES sobre el backend Gallium **D3D12** (`GALLIUM_DRIVER=d3d12`), usando
+  la GPU Intel HD 620 vía Direct3D 12 y puenteando tanto el driver Vulkan
+  `igvk64` como el compilador OpenGL `igc64` de Intel. No requiere copias de
+  `libEGL`/`libGLESv2` para WGL.
+- **Agility SDK 1.618.5**: `D3D12\D3D12Core.dll` (4.821.064 B, SHA1
+  `36460c41a26295bfef1e72ee99c337ba9c30903c`). Por los exports de
+  `LACGame.exe`, basta `D3D12\D3D12Core.dll` junto a `LAC.exe`; una copia solo
+  en la raíz sin la carpeta `D3D12/` falla (`ChoosePixelFormat=0`, error 126).
+  Layout validado en sandbox (`mesa_layout_a` funciona; `mesa_layout_b` falla).
+- **Contexto ES 3.0**: Mesa WGL expone ES 3.0 (no ES 3.2/3.1; `8341`/`203`);
+  por eso `GFX_GLES` añade **`-force-gles30`** (antes `-force-gles`, que pide
+  ES 3.2 y falla con Mesa). **Limitación pendiente**: `resources.assets` tiene
+  28 cadenas `#version 300 es` y 4 `#version 310 es`; si algún shader exige
+  ES 3.1 (`310 es`), Mesa WGL ES 3.0 podría rechazarlo (solo verificable en
+  vivo).
+- **Sondas sandbox** (`mesa_probe/probe*.c` en
+  `C:\Users\Admin\AppData\Local\Temp\opencode\mesa_probe`):
+  - `probe.exe`: contexto ES 3.0, renderer `D3D12 (Intel(R) HD Graphics 620)`.
+  - `probe_render.exe` con `GALLIUM_DRIVER=d3d12`: compila/enlaza shaders GLSL
+    ES 3.00, dibuja triángulo, `glReadPixels` = `(128,128,64,255)`, 240 frames
+    en ~0,61 s (~390 fps triviales), `glError=0x0`. 118 extensiones,
+    `maxTex=16384`, `maxSamples=16`, `texFloatLinear=1`, `texHalfLinear=1`,
+    `srgb=1`, `astc=1`, S3TC/DXT1/5 y BPTC/RGTC/BPTC sí.
+  - `probe_etc.exe` (nueva): 51 formatos comprimidos consultados con
+    `GL_NUM_COMPRESSED_TEXTURE_FORMATS`/`GL_COMPRESSED_TEXTURE_FORMATS`
+    (`0x86A2`/`0x86A3`), incluidos `0x8D64` (ETC1), `0x9274`
+    (ETC2_RGB8), `0x9278` (ETC2_RGBA8/EAC), EAC, DXT/S3TC, BPTC, ASTC. Subida
+    (`glCompressedTexImage2D`), dibujo y lectura sin error (`0x0`) y píxel
+    correcto para `ETC2_RGBA8_EAC`, `ETC2_RGB8` y `ETC1_RGB8_OES`:
+    `pixel=(255,2,2)` (bloque rojo) frente a `RGBA32` `(255,0,0)`. Por tanto
+    las texturas DXT/ETC del juego (recuento en `texture_decode_compat.cpp`:
+    formatos 1/3/4/7/10/12/13/34/47) son aceptadas y muestreadas por Mesa D3D12.
+  - `probe_versions.c`: exporta `D3D12SDKVersion=618` y `D3D12SDKPath=".\D3D12\"`
+    como `LACGame.exe`.
+  - No se lanzó el juego real con Mesa; la prueba en vivo queda para el usuario.
+
+### Cambios en el lanzador (`soporte_vulkan/launcher.c`, `launcher_ui.c`)
+
+- `GraphicsApiArgs(GFX_GLES)` devuelve `-force-gles30`; etiqueta
+  `OpenGL ES 3.0 (Mesa/D3D12)`; alias aceptados en `TryParseGraphicsApi`:
+  `gles`, `opengles`, `opengl-es`, `gl`, `gles30`, `gles-mesa`, `gles-d3d12`,
+  `mesa`.
+- Con `graphicsApi: "gles"` (y sin flag de API del usuario en argv):
+  - se exige `opengl32.dll` y `D3D12\D3D12Core.dll` junto a `LAC.exe`; si
+    faltan, `MessageBox` explicativo y no se lanza el juego;
+  - se define `GALLIUM_DRIVER=d3d12` solo si el usuario no lo definió;
+  - no se añaden `-force-vulkan` ni los flags T21 de Vulkan.
+- **Decoupling del `renderer` Vulkan**: el modo de ICD
+  (`VK_DRIVER_FILES`/`VK_ADD_DRIVER_FILES`/`VK_ICD_FILENAMES`) se configura
+  **solo** cuando la API efectiva puede usar Vulkan (`vulkan`/`auto` de
+  configuración o flag `-force-vulkan` en argv). Antes se hacía antes de
+  resolver la API y `renderer: "swiftshader"` contaminaba GLES/D3D11/D3D12/GL
+  Core. Con `gles` no se toca ninguna variable de ICD.
+- **Capas Vulkan implícitas**: por defecto se define
+  `VK_LOADER_LAYERS_DISABLE=~all~` (si el usuario no definió ya esa variable y
+  `LAC_KEEP_VK_LAYERS` no es 1/true/yes/on), para que OBS, TikTok LIVE,
+  RTSS/Afterburner y similares no se inyecten en `igvk64`; `LAC_KEEP_VK_LAYERS=1`
+  lo anula y una variable propia del usuario se respeta.
+- **Menú (T23)**: etiqueta `GLES 3.0 (Mesa/D3D12, experimental)`, textos de
+  ayuda («GLES = Mesa/D3D12; D3D11/D3D12/GL Core no tienen shaders»), combo
+  «Modo Vulkan (ICD)» deshabilitado cuando la API elegida no es Vulkan/Auto y
+  se guarda `renderer: "auto"` en ese caso; el handler de API muestra avisos
+  coherentes.
+- Compilación `build_launcher.cmd` OK (`logs/build_launcher_t24.log`); prueba
+  previa `-Wall -Wextra` sin warnings (`logs/build_launcher_t24_warn.log`).
+  `LAC.exe` 209.408 B SHA1 `faa337e332519983187123b4cb62f09d5fb7a697`, copiado
+  a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`.
+
+### Verificación sandbox del lanzador
+
+- Stub `LACGame.exe` propio (`C:\Users\Admin\AppData\Local\Temp\opencode\launcher_t24`)
+  que vuelca `GetCommandLineW` y variables de entorno a `stub_out.txt`, con
+  `opengl32.dll`, `D3D12\D3D12Core.dll` y `vk_swiftshader_icd.json` simulados
+  (JSON `{}`); comandos lanzados con `cmd.exe` para fijar/limpiar entorno
+  (`/tmp/opencode/launcher_t24_test.py`, resultado en
+  `logs/launcher_test_t24.log`, **36/36 OK, FAILS 0**):
+  - `gles` + `renderer: swiftshader` en JSON → `-force-gles30`, sin flags
+    Vulkan/T21, `GALLIUM_DRIVER=d3d12`, `VK_LOADER_LAYERS_DISABLE=~all~`, sin
+    `VK_DRIVER_FILES`/`VK_ADD_DRIVER_FILES`;
+  - `vulkan` + `swiftshader` → `-force-vulkan` + T21, `VK_DRIVER_FILES` al ICD
+    local, sin `VK_ADD_DRIVER_FILES`, capas desactivadas;
+  - `vulkan` + `auto` → T21 + `VK_ADD_DRIVER_FILES` al ICD local;
+  - `d3d12` + `swiftshader` → `-force-d3d12 -force-gfx-without-build`, sin
+    variables Vulkan ni `GALLIUM_DRIVER`;
+  - `auto` + `gpu` → solo T21, sin ICD;
+  - entorno del usuario (`VK_LOADER_LAYERS_DISABLE=~implicit~`,
+    `GALLIUM_DRIVER=llvmpipe`) se respeta; `LAC_KEEP_VK_LAYERS=1` deja
+    `VK_LOADER_LAYERS_DISABLE` sin definir;
+  - `LAC_GRAPHICS_API=vulkan` anula `graphicsApi: gles` del JSON (T21 + ICD
+    auto, sin `GALLIUM_DRIVER`);
+  - `-force-gles` manual no se duplica, no añade flags Vulkan/T21 ni variables
+    de ICD; `-force-vulkan` manual recibe T21 y no `GALLIUM_DRIVER`;
+  - alias `gles-mesa` funciona.
+- Nota: al lanzar `LAC.exe` directamente desde WSL (`env ... ./LAC.exe`) las
+  variables no llegan al proceso Windows; por eso las pruebas usan `cmd.exe`.
+- No se capturó de nuevo el menú (cambio solo de textos/estado del combo); la
+  lógica de guardado y el resto de pruebas T23 siguen cubiertos por
+  `launcher_test_t24.log`.
+
+### Entrega T24 (sin ZIP)
+
+- `dist/LosAngelesCrimes-PC/opengl32.dll` (Mesa 26.3.2, 16.779.264 B, SHA1
+  `096b7a18d11ab78e64107540914a41f1d1dc836e`).
+- `dist/LosAngelesCrimes-PC/D3D12/D3D12Core.dll` (Agility SDK 1.618.5,
+  4.821.064 B, SHA1 `36460c41a26295bfef1e72ee99c337ba9c30903c`).
+- `dist/LosAngelesCrimes-PC/LAC.exe` (209.408 B, SHA1
+  `faa337e332519983187123b4cb62f09d5fb7a697`).
+- `dist/LosAngelesCrimes-PC/PCSettings.json`: `"renderer": "auto"`,
+  `"graphicsApi": "gles"` (SHA1 `52393b88cff204139cf4ef30f6f10aa3721d97e0`)
+  para que la prueba por defecto use GLES-Mesa/D3D12; desde el menú puede
+  volver a Vulkan.
+- `dist/LosAngelesCrimes-PC/licenses/`:
+  `Mesa-LICENSE.txt` (MIT + SGI-B-2.0),
+  `Microsoft-DirectX-AgilitySDK-LICENSE.txt` (cláusula DISTRIBUTABLE CODE),
+  `Microsoft-DirectX-AgilitySDK-LICENSE-CODE.txt` (MIT).
+- `soporte_vulkan/AVISOS-TERCEROS-cabecera.txt` actualizado y
+  `dist/LosAngelesCrimes-PC/LICENCIAS-TERCEROS.txt` regenerado (Mesa,
+  Agility SDK, SwiftShader, Vulkan Loader + Apache 2.0; 13.310 B, SHA1
+  `1303447dfd07efb831f22f4549b309ae626f27d3`).
+- **Sin ZIP**: se respeta la instrucción del usuario de no comprimir
+  `dist/LosAngelesCrimes-PC.zip` hasta que declare una versión estable. El
+  repo de publicación solo lleva fuentes/docs (los binarios Mesa/D3D12 están
+  en `.gitignore` por `*.dll`).

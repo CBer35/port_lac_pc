@@ -9,7 +9,8 @@ otra persona pueda continuar el trabajo.
 ## Estado actual (2026-12-20)
 
 - El renderizado real lo hace `UnityPlayer.dll` + el driver gráfico de la GPU
-  (probado en Intel HD 620 con Vulkan `igvk64.dll` 31.0.101.2134). El port no
+  (probado en Intel HD 620 con Vulkan `igvk64.dll` 31.0.101.2134 y, desde T24,
+  con GLES 3.0 sobre Mesa 26.3.2 con backend D3D12). El port no
   reescribe el motor gráfico: aporta el host de ventana/entrada, la capa de
   compatibilidad y parches documentados sobre `UnityPlayer.dll`.
 - **Resuelto y empaquetado**: host de ventana/WndProc en Rust
@@ -38,6 +39,20 @@ otra persona pueda continuar el trabajo.
   lanzar. `-console`, `-no-menu`, `-direct`, `-force-gfx-without-build` o
   cualquier flag de API por argv omiten el menú. Probado en sandbox con stub de
   `LACGame.exe` (sin lanzar el juego real); detalle en `soporte_vulkan/README.md`.
+- **T24 (implementado en sandbox 2026-12-20; pendiente de prueba del usuario)**:
+  GLES 3.0 de Unity (`-force-gles30`) sobre **Mesa 26.3.2 `opengl32.dll` con
+  backend D3D12** (`GALLIUM_DRIVER=d3d12`) y **Agility SDK 1.618.5**
+  (`D3D12\D3D12Core.dll`), para usar la GPU Intel sin el compilador `igc64` ni
+  el driver `igvk64`. El `renderer`/ICD Vulkan solo se aplica con API efectiva
+  Vulkan/Auto o `-force-vulkan`; por defecto se define
+  `VK_LOADER_LAYERS_DISABLE=~all~` (escape `LAC_KEEP_VK_LAYERS=1`) para evitar
+  capas implícitas OBS/TikTok/RTSS. Sondas sandbox: contexto ES 3.0
+  `D3D12 (Intel(R) HD Graphics 620)`, shaders GLSL ES 3.00, ETC2/ETC1 correctos
+  (`(255,2,2)`), ~390 fps triviales; lanzador probado 36/36 con stub. La
+  carpeta `dist/LosAngelesCrimes-PC/` añade `opengl32.dll`,
+  `D3D12\D3D12Core.dll`, `licenses/` (Mesa MIT/SGI-B, Microsoft DirectX/Agility)
+  y `PCSettings.json` con `graphicsApi: "gles"` + `renderer: "auto"`; sin ZIP.
+  Detalle en `docs/PATCHES.md` §34 y `docs/AGENT_HANDOFF.md` §4q.
 - **T21 (con Vulkan/auto)**: parpadeo/alternancia entre el fotograma anterior y
   el actual con audio funcionando, bugs gráficos persistentes y `Crash!!!` en
   `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers secundarios desde Unity).
@@ -50,7 +65,7 @@ otra persona pueda continuar el trabajo.
   el usuario probó el ZIP desde `dist` con Vulkan+flags T21 y el juego volvió a
   crashear tras `[PlayerControl] MehmarAktir Respawned.` (sin pila en el log);
   el crash de Vulkan sigue abierto. Ver `docs/TODO_BUGS_2026-12-19.md`
-  (T20–T23), `docs/PATCHES.md` §30–§33 y `soporte_vulkan/README.md`.
+  (T20–T24), `docs/PATCHES.md` §30–§34 y `soporte_vulkan/README.md`.
 - **Empaquetado (regla vigente desde 2026-12-20)**: no regenerar ni comprimir
   `dist/LosAngelesCrimes-PC.zip` hasta que el usuario determine que hay una
   versión estable. El entregable de prueba es solo la carpeta
@@ -119,4 +134,8 @@ hacer commit, comprobar que no se cuela nada propietario ni datos personales.
 
 El código base de UnityRecomp y sus licencias están en
 `UnityRecomp/THIRD_PARTY_NOTICES.md` y `UnityRecomp/licenses/`; el lanzador y
-las notas de componentes de terceros están en `soporte_vulkan/`.
+las notas de componentes de terceros están en `soporte_vulkan/`. La build
+distribuible incluye `licenses/Mesa-LICENSE.txt` (Mesa 26.3.2, MIT + SGI-B-2.0),
+`licenses/Microsoft-DirectX-AgilitySDK-LICENSE.txt` y
+`LICENSE-CODE.txt` (DirectX 12 Agility SDK 1.618.5), además de SwiftShader y
+Vulkan Loader (Apache 2.0) en `LICENCIAS-TERCEROS.txt`.

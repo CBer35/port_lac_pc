@@ -19,9 +19,15 @@ hardware utilizable, sin cambiar el backend en equipos que sí la tienen.
   `-disable-vulkan-command-buffer-recycling` cuando la API elegida es `vulkan`/`auto`
   (ver más abajo); se pueden ampliar con `"gameArgs"` en `PCSettings.json` o la
   variable `LAC_GAME_ARGS`. Desde T22 el lanzador elige el renderizador con
-  `graphicsApi` (`gles`, `vulkan`, `auto`, `d3d11`, `d3d12`, `glcore`); en la
-  build distribuible queda en `vulkan` (añade `-force-vulkan` + flags T21) porque
-  es el único que abre el juego en la Intel HD 620 (ver «Renderizador gráfico»).
+  `graphicsApi` (`gles`, `vulkan`, `auto`, `d3d11`, `d3d12`, `glcore`). Desde
+  T24 `"gles"` usa `-force-gles30` + **Mesa 26.3.2 sobre D3D12**
+  (`opengl32.dll` + `GALLIUM_DRIVER=d3d12`) y `D3D12\D3D12Core.dll` (Agility SDK
+  1.618.5); en `dist/LosAngelesCrimes-PC/` queda `"graphicsApi": "gles"` con
+  `renderer: "auto"` para probar el render por GPU sin `igc64`/`igvk64` (ver
+  «Renderizador gráfico»). El `renderer`/ICD Vulkan solo se aplica con API
+  efectiva Vulkan/Auto o `-force-vulkan` en argv, y por defecto se define
+  `VK_LOADER_LAYERS_DISABLE=~all~` (salvo variable propia o
+  `LAC_KEEP_VK_LAYERS=1`) para no cargar capas implícitas de terceros.
 - `LAC.ico`: icono extraído del `LAC.exe` original con `make_ico_from_exe.py`.
 - `patch_unityplayer.py`: cambia la tabla de preferencia de tipos de
   dispositivo Vulkan de `UnityPlayer.dll` (Unity 6000.3.18f1, offset
@@ -46,9 +52,10 @@ hardware utilizable, sin cambiar el backend en equipos que sí la tienen.
 Al abrir `LAC.exe` sin argumentos (doble clic) aparece una ventana Win32 sencilla,
 «Los Angeles Crimes - Configuración», antes de lanzar el juego:
 
-- **Gráficos**: API gráfica (`Vulkan`, `OpenGL ES 3`, `Direct3D 11/12`,
-  `OpenGL Core`, `Auto`), modo Vulkan (`Automático`, `Solo GPU`, `Solo CPU
-  SwiftShader`), resolución (preajustes o ancho x alto personalizado, 640–7680 ×
+- **Gráficos**: API gráfica (`Vulkan`, `GLES 3.0 (Mesa/D3D12)`, `Direct3D
+  11/12`, `OpenGL Core`, `Auto`), modo Vulkan (`Automático`, `Solo GPU`, `Solo
+  CPU SwiftShader`, deshabilitado si la API no es Vulkan/Auto y se guarda
+  `auto`), resolución (preajustes o ancho x alto personalizado, 640–7680 ×
   360–4320), pantalla completa al iniciar, límite de FPS y volumen (0.0–1.0).
 - **Controles**: lista de las 21 acciones con su tecla asignada; «Cambiar tecla...»
   (o doble clic en la acción) captura la siguiente tecla o botón del ratón (Esc
@@ -61,14 +68,16 @@ Al abrir `LAC.exe` sin argumentos (doble clic) aparece una ventana Win32 sencill
   `-direct`, `-force-gfx-without-build` o si se pasa una API por argv
   (`-force-vulkan`, `-force-gles*`, `-force-d3d11/12`, `-force-glcore`); así los
   scripts y accesos directos de prueba existentes no cambian.
-- En este equipo la ventana avisa de que solo Vulkan ha abierto el juego: GLES
-  crashea en el driver Intel y D3D11/D3D12/GL Core no tienen shaders. Si falta
-  `PCSettings.json`, el menú y el lanzador usan Vulkan por defecto.
+- La ventana resume el estado T24: «GLES = Mesa/D3D12 (experimental).
+  D3D11/D3D12/GL Core no tienen shaders». Si falta `PCSettings.json`, el menú y
+  el lanzador usan Vulkan por defecto; la `PCSettings.json` de `dist` trae
+  `"graphicsApi": "gles"` y `"renderer": "auto"` (GLES-Mesa/D3D12).
 - **Aviso (22:33)**: el usuario probó el ZIP desde `dist` con Vulkan + flags T21
   y el juego volvió a crashear tras `[PlayerControl] MehmarAktir Respawned.` (sin
   pila en el log); el menú no evita ese crash, solo permite cambiar de API y
-  ajustes. Próxima prueba: pulsar «Jugar» con Vulkan y, si vuelve a caer, enviar
-  `Player.log`, `unityrecomp_recomp.log`, `unityrecomp_stderr.log` y `Crash_*`.
+  ajustes. Con T24 se desactivan por defecto las capas Vulkan implícitas y se
+  ofrece GLES sobre Mesa/D3D12; si Vulkan vuelve a caer, enviar `Player.log`,
+  `unityrecomp_recomp.log`, `unityrecomp_stderr.log` y `Crash_*`.
 - Archivos: `launcher_ui.c/h` (interfaz Win32) y `launcher_config.c/h`
   (lectura/escritura JSON de `PCSettings.json`); `build_launcher.cmd` compila
   los tres `.c` y enlaza `gdi32`.
@@ -81,15 +90,26 @@ En `dist/LosAngelesCrimes-PC/`:
 - `LACGame.exe` = stub original de Unity renombrado (`WindowsPlayer.exe`).
 - `LACGame_Data/` = antigua `LAC_Data` renombrada (Unity exige
   `<exe>_Data`); su `boot.config` incluye `force-vulkan=1` (el lanzador pasa
-  `-force-vulkan` por `argv` con `graphicsApi: "vulkan"`, el valor de la build).
+  la API elegida por `argv`: en T24 `PCSettings.json` trae `graphicsApi: "gles"`
+  y el lanzador añade `-force-gles30`).
 - `UnityPlayer.dll` parcheado con `patch_unityplayer.py` (tabla Vulkan y
   timeout de presentación de 2000 ms).
+- `opengl32.dll` (Mesa 26.3.2 WGL con backend D3D12, 16.779.264 B SHA1
+  `096b7a18d11ab78e64107540914a41f1d1dc836e`) y `D3D12\D3D12Core.dll` (Agility
+  SDK 1.618.5, 4.821.064 B SHA1
+  `36460c41a26295bfef1e72ee99c337ba9c30903c`): necesarios para
+  `graphicsApi: "gles"` (Mesa/D3D12). Deben ir junto a `LAC.exe`; solo
+  `D3D12\D3D12Core.dll` funciona, una copia en la raíz sin la carpeta falla.
 - `lac_windowing.dll`: host de ventana en Rust (`UnityRecomp/recomp/windowing_rs`),
   obligatorio junto a `LACGame.exe`/`GameAssembly.dll` para la subclase de
   ventana, F11 a pantalla completa real y el resize diferido.
 - `vulkan-1.dll`, `vk_swiftshader.dll`, `vk_swiftshader_icd.json` (copiados de
   Brave; ver `LICENCIAS-TERCEROS.txt`).
-- `LICENCIAS-TERCEROS.txt`.
+- `licenses/`: `Mesa-LICENSE.txt` (MIT + SGI-B-2.0),
+  `Microsoft-DirectX-AgilitySDK-LICENSE.txt` (cláusula DISTRIBUTABLE CODE) y
+  `Microsoft-DirectX-AgilitySDK-LICENSE-CODE.txt` (MIT).
+- `LICENCIAS-TERCEROS.txt` (incluye Mesa, Agility SDK, SwiftShader y Vulkan
+  Loader).
 
 La carpeta `userdata/` no se distribuye: la crea el juego al arrancar (datos de
 usuario y almacenamiento Android privado). **Entregable de prueba actual
@@ -123,39 +143,84 @@ consola es una ventana nueva creada por el lanzador, al terminar el juego espera
 a pulsar Enter; si se ejecutó desde una consola existente, termina y devuelve el
 control.
 
-## Renderizador gráfico (`graphicsApi`, T22)
+## Renderizador gráfico (`graphicsApi`, T22; GLES-Mesa desde T24)
 
 El renderizado real sigue en `UnityPlayer.dll` + driver gráfico; el lanzador elige
 la API que pide al reproductor Unity con `graphicsApi` en `PCSettings.json` o la
-variable `LAC_GRAPHICS_API`. **En la build distribuible está `"vulkan"`**, porque
-es la única API que abre el juego en la Intel HD 620 (probado el 2026-12-20):
+variable `LAC_GRAPHICS_API`. **Desde T24 la build distribuible trae
+`"graphicsApi": "gles"` y `"renderer": "auto"`** para usar GLES 3.0 de Unity
+sobre Mesa/D3D12; desde el menú se puede volver a Vulkan.
 
-- `"vulkan"` (valor actual): añade `-force-vulkan` y los flags Vulkan de T21.
-  Abre, muestra el splash y llega al mapa/partida (`ThreadLog initialized`,
-  `InitializeOrResetSwapChain 1280x720`, `NewTerrainRamps`,
-  `[PlayerControl] MehmarAktir Respawned.`). **Aviso**: tras ese punto el
-  usuario sufrió un crash el 2026-12-20 a las 22:33 con el ZIP T22 desde `dist`;
-  el log no contiene pila y la causa sigue pendiente de diagnóstico.
-- `"gles"` (o `LAC_GRAPHICS_API=gles`): añade `-force-gles` (OpenGL ES 3 sobre
-  WGL/`opengl32.dll`). Tiene shaders `GLES3Plus`, crea el contexto ES 3.2, pero
-  **crashea directamente** (~1,8 s) dentro del compilador OpenGL del driver
-  Intel (`igc64`/`OpenCompiler9`, tras `glDrawElements`), con `0xC0000374` y sin
-  llegar a `InitializeOrResetSwapChain`. Probado también con `-force-gles20/30/31/32`
-  y `-force-desktop-glcontext`: mismo fallo. No usar.
+- `"vulkan"` (valor por defecto en el código si falta `PCSettings.json`): añade
+  `-force-vulkan` y los flags Vulkan de T21. Abre, muestra el splash y llega al
+  mapa/partida (`ThreadLog initialized`, `InitializeOrResetSwapChain 1280x720`,
+  `NewTerrainRamps`, `[PlayerControl] MehmarAktir Respawned.`). **Aviso**: tras
+  ese punto el usuario sufrió un crash el 2026-12-20 a las 22:33 con el ZIP T22
+  desde `dist`; el log no contiene pila. En T24 se desactivan por defecto las
+  capas Vulkan implícitas (`VK_LOADER_LAYERS_DISABLE=~all~`) y `renderer` solo
+  se aplica con API efectiva Vulkan/Auto.
+- `"gles"` (o `LAC_GRAPHICS_API=gles`, alias `gles30`/`gles-mesa`/`gles-d3d12`/
+  `mesa`/`opengl-es`/`opengles`/`gl`): añade **`-force-gles30`** (Mesa WGL solo
+  ofrece ES 3.0; `-force-gles` pide ES 3.2 y falla) y define
+  `GALLIUM_DRIVER=d3d12` si el usuario no lo definió. Unity crea su contexto
+  OpenGL ES con el `opengl32.dll` local de **Mesa 26.3.2**, que traduce GLES a
+  **D3D12 hardware** (Intel HD 620) usando `D3D12\D3D12Core.dll` (Agility SDK
+  1.618.5). Evita el compilador `igc64` de Intel (crash del GLES nativo) y el
+  driver Vulkan `igvk64`. Requiere `opengl32.dll` y `D3D12\D3D12Core.dll` junto a
+  `LAC.exe` (si faltan, MessageBox y no lanza). No añade flags T21 ni toca
+  variables de ICD Vulkan. Sondas sandbox: contexto ES 3.0 con renderer
+  `D3D12 (Intel(R) HD Graphics 620)`, shaders GLSL ES 3.00 compilan/enlazan y
+  dibujan (~390 fps triviales), 51 formatos comprimidos y ETC2_RGBA8_EAC,
+  ETC2_RGB8 y ETC1_RGB8_OES con muestreo correcto (`(255,2,2)`). **Pendiente de
+  prueba en vivo**; riesgo conocido: 4 cadenas `#version 310 es` en
+  `resources.assets` sobre un contexto ES 3.0.
 - `"d3d11"` / `"d3d12"` / `"glcore"`: **experimentales**; añaden su flag de API y
-  `-force-gfx-without-build`. D3D11 y GL Core abren ventana pero no tienen shaders
-  en los datos («Desired shader compiler platform 4/15 is not available in shader
-  blob»; pantalla magenta/negra). D3D12 falla al crear el dispositivo
-  (`0x887e0003`) y cae a Vulkan. No son jugables.
+  `-force-gfx-without-build`. D3D11 y GL Core abren ventana pero no tienen
+  shaders en los datos («Desired shader compiler platform 4/15 is not available
+  in shader blob»; pantalla morada/negra). D3D12 fallaba al crear el dispositivo
+  (`0x887e0003`) por faltar `D3D12\D3D12Core.dll`; con Agility SDK 1.618.5 ya lo
+  crea, pero sigue sin shaders D3D12 en los datos. No son jugables.
 - `"auto"`: no fuerza API (manda `boot.config`, que tiene `force-vulkan=1`);
   añade los flags T21.
 
 Los flags T21 se añaden solo en `vulkan`/`auto`. Si se pasa el flag directamente a
 `LAC.exe` (`-force-gles`, `-force-vulkan`, `-force-d3d11`, `-force-d3d12`,
-`-force-glcore`) se omite el menú, el lanzador no añade otro flag de API (los flags
-T21 se añaden solo si es Vulkan). En `-console` se muestra `[estado] Renderizador
-gráfico solicitado: ...`. Sin archivo de configuración ni variable de entorno, el
+`-force-glcore`) se omite el menú, el lanzador no añade otro flag de API ni
+`GALLIUM_DRIVER`, y el modo de ICD Vulkan (`renderer`) solo se aplica si el flag
+efectivo es Vulkan. En `-console` se muestra `[estado] Renderizador gráfico
+solicitado: ...`. Sin archivo de configuración ni variable de entorno, el
 lanzador usa Vulkan por defecto (`LAC.exe -no-menu` o `-direct` omite el menú).
+
+## GLES 3.0 con Mesa/D3D12 (T24) y capas Vulkan
+
+- **Por qué**: en la Intel HD 620 los shaders del juego solo existen para
+  `GLES3Plus` y `Vulkan`; D3D11/D3D12/GL Core no tienen shaders, el GLES nativo
+  de Intel crashea en `igc64` y SwiftShader (Vulkan CPU) rinde ~3 fps. Mesa
+  26.3.2 `opengl32.dll` con backend Gallium D3D12 ofrece ES 3.0 por hardware sin
+  el driver Vulkan de Intel.
+- **Archivos**: `dist/LosAngelesCrimes-PC/opengl32.dll` (Mesa, build
+  `mesa-d3d12`; no hacen falta `libEGL.dll`/`libGLESv2.dll` para WGL) y
+  `dist/LosAngelesCrimes-PC/D3D12/D3D12Core.dll` (Agility SDK 1.618.5). El
+  `LACGame.exe` exporta `D3D12SDKPath=".\D3D12\"` y `D3D12SDKVersion=618`, por
+  eso esa ruta es la válida.
+- **Variables**: `GALLIUM_DRIVER=d3d12` (solo si el usuario no la definió) y
+  `VK_LOADER_LAYERS_DISABLE=~all~` por defecto en todas las APIs (el loader
+  Vulkan deja de cargar capas implícitas de terceros como OBS/TikTok/RTSS); un
+  valor propio del usuario o `LAC_KEEP_VK_LAYERS=1` lo anula. No desactiva hooks
+  inyectados por DLL (OBS `graphics-hook64.dll`, TikTok `game_detour_64.dll`),
+  así que para pruebas con Vulkan conviene cerrarlos también.
+- **Pruebas sandbox** (`C:\Users\Admin\AppData\Local\Temp\opencode\mesa_probe`):
+  `probe_render.exe` (shaders ES 3.00, triángulo correcto, 240 frames en
+  ~0,61 s, 118 extensiones, `maxTex=16384`, `texFloatLinear=1`, `srgb=1`,
+  `astc=1`, S3TC/BPTC) y `probe_etc.exe` (51 formatos comprimidos; ETC2_RGBA8,
+  ETC2_RGB8 y ETC1 suben y muestrean `(255,2,2)` con `glError=0x0`).
+- **Pruebas del lanzador** (`logs/launcher_test_t24.log`): stub `LACGame.exe`
+  con `cmd.exe`, 36/36 OK: GLES con `renderer: swiftshader` en JSON no recibe
+  variables de ICD y sí `-force-gles30`/`GALLIUM_DRIVER=d3d12`; Vulkan sigue
+  recibiendo T21 e ICD; D3D12 no recibe variables Vulkan; entorno del usuario y
+  `LAC_KEEP_VK_LAYERS=1` se respetan; `LAC_GRAPHICS_API` y flags manuales
+  funcionan. Compilación `build_launcher.cmd` OK (209.408 B SHA1
+  `faa337e332519983187123b4cb62f09d5fb7a697`).
 
 ## Flags Vulkan de estabilidad (T21)
 
@@ -175,27 +240,30 @@ añaden):
 
 Opciones de prueba sin recompilar:
 
-- `PCSettings.json`: `"gameArgs": "-flag1 -flag2"` (se añade a los flags por
-  defecto y a los argumentos que reciba `LAC.exe`).
+- `PCSettings.json`: `"renderer": "auto"` (o `"gpu"`/`"swiftshader"`, solo
+  aplica con Vulkan/Auto), `"graphicsApi": "gles"` (actual en `dist`),
+  `"gameArgs": "-flag1 -flag2"` (se añade a los flags por defecto y a los
+  argumentos que reciba `LAC.exe`).
 - `set LAC_GAME_ARGS=-flag1 -flag2` antes de lanzar `LAC.exe`: se añade al final.
 - `set LAC_NO_VK_SAFE_ARGS=1`: no añade los dos flags por defecto (para comparar
   comportamiento); se puede combinar con `LAC_GAME_ARGS`.
-- `set VK_LOADER_LAYERS_DISABLE=~all~`: el `vulkan-1.dll` incluido lo soporta;
-  evita que el loader cargue capas implícitas de terceros (p. ej.
-  `RTSSVkLayer64.dll`) en el proceso del juego. No desactiva hooks inyectados por
-  DLL (OBS `graphics-hook64.dll`, TikTok `game_detour_64.dll`), así que para la
-  prueba conviene además cerrar OBS, TikTok LIVE y RTSS.
+- `set LAC_GRAPHICS_API=vulkan` (o `gles`, `d3d11`, `d3d12`, `glcore`, `auto`):
+  anula `graphicsApi` de `PCSettings.json`. Con `gles` no se tocan variables de
+  ICD; para volver a Vulkan desde `dist` sirve `set LAC_GRAPHICS_API=vulkan` o
+  elegir Vulkan en el menú.
+- `set LAC_KEEP_VK_LAYERS=1`: no define `VK_LOADER_LAYERS_DISABLE=~all~` (deja
+  cargar las capas Vulkan implícitas, como antes de T24). También se respeta
+  cualquier `VK_LOADER_LAYERS_DISABLE` definido por el usuario.
 - Con `-console`, la primera línea `[estado] Línea de lanzamiento: ...` muestra la
   línea de comandos exacta con la que se inició `LACGame.exe`.
 
-En la build distribuible `PCSettings.json` trae `"graphicsApi": "vulkan"` (con
-`-force-vulkan` + flags T21). Para probar GLES u otras APIs, cambiar esa clave o
-lanzar con `LAC_GRAPHICS_API=gles`; en esta GPU Intel HD 620 GLES crashea en
-`igc64`, así que Vulkan es la opción que abre el juego. Los flags de T21 son
-reversibles: si algún caso empeorara, `LAC_NO_VK_SAFE_ARGS=1` restaura el
-comportamiento anterior sin tocar la dist. `UnityPlayer.dll` mantiene el timeout
-de presentación de 2000 ms como red de seguridad contra el cuelgue infinito de
-`vkWaitForFences`.
+En la build distribuible `PCSettings.json` trae `"graphicsApi": "gles"` y
+`"renderer": "auto"` (T24): GLES 3.0 con Mesa/D3D12, sin `igc64`/`igvk64`. Para
+probar Vulkan, elegir esa API en el menú o `set LAC_GRAPHICS_API=vulkan` (añade
+`-force-vulkan` + flags T21). Los flags de T21 son reversibles: si algún caso
+empeorara, `LAC_NO_VK_SAFE_ARGS=1` restaura el comportamiento anterior sin tocar
+la dist. `UnityPlayer.dll` mantiene el timeout de presentación de 2000 ms como red
+de seguridad contra el cuelgue infinito de `vkWaitForFences`.
 
 ## Cómo regenerar
 
@@ -223,12 +291,22 @@ vuelve a copiar el player desde la plantilla de Unity.
   SwiftShader; el log muestra `deviceType=4`, `Vulkan renderer=[SwiftShader
   Device (Subzero)]` y continúa hasta el menú (lento por CPU: ~50–60 s la
   primera carga del menú y ~2,75 FPS a 1280×720 en un i5-7300U).
+- Con `graphicsApi: "gles"` + Mesa/D3D12 (T24), el log de Unity debe mostrar
+  renderer de Mesa/D3D12 y ya no aparecer `igc64`; las sondas sandbox muestran
+  `D3D12 (Intel(R) HD Graphics 620)` con ES 3.0, shaders y ETC1/ETC2 correctos.
+  **Pendiente la prueba en vivo del juego real** (el agente no lo lanza).
 
 ## Limitaciones
 
 - SwiftShader es renderizado por CPU: sirve como respaldo funcional, no para
   jugar con fluidez en equipos lentos.
+- Mesa WGL expone ES **3.0** (no 3.1/3.2); si el juego exige shaders
+  `#version 310 es` (hay 4 cadenas en `resources.assets`), podrían fallar. No
+  verificable sin lanzar el juego.
+- El crash de Vulkan en `igvk64` con hardware no tiene aún pila/diagnóstico
+  definitivo; T24 añade la desactivación de capas implícitas y el camino
+  alternativo GLES-Mesa/D3D12.
 - Si el usuario define `VK_DRIVER_FILES`/`VK_ICD_FILENAMES`, el loader Vulkan
   usa esos ICD solo; el lanzador no pisa `VK_ADD_DRIVER_FILES` si ya existe.
 - Ejecutar `LACGame.exe` directamente se salta el lanzador y no añade
-  SwiftShader.
+  SwiftShader ni `GALLIUM_DRIVER`.

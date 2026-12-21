@@ -1253,3 +1253,54 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   versión estable. Documentado en `docs/PATCHES.md` §33,
   `docs/AGENT_HANDOFF.md` §4p, `docs/TODO_BUGS_2026-12-19.md`,
   `soporte_vulkan/README.md` y `README.md`.
+
+## 2026-12-20 — Sesión 17: GLES 3.0 con Mesa/D3D12 y capas Vulkan desactivadas (T24)
+
+- **Petición del usuario (~23:26)**: D3D12 crashea al cargar el mapa, D3D11 se
+  queda en pantalla morada, GLES/Core ni abre, SwiftShader Vulkan corre sin
+  crashes a ~3 fps (igual que D3D11/12); «busca soluciones que otras personas
+  hayan aplicado» para arreglar Vulkan o encontrar otro motor gráfico con mejor
+  rendimiento. Se revisaron los logs del usuario (`logs/Player_user_2326.log`:
+  D3D12 `0x887e0003` y caída a SwiftShader) y la evidencia de crashes
+  (`igvk64` con capas implícitas OBS/TikTok/RTSS; GLES nativo en `igc64`).
+- **Investigación/sondas en sandbox**:
+  - Mesa 26.3.2 `opengl32.dll` (WGL) con `GALLIUM_DRIVER=d3d12` → ES 3.0
+    sobre `D3D12 (Intel(R) HD Graphics 620)`; sin `igc64` ni `igvk64`.
+  - `probe_render.exe`: compila/enlaza shaders ES 3.00, triángulo correcto,
+    240 frames en ~0,61 s (~390 fps triviales), 118 extensiones, S3TC/BPTC/
+    ASTC, `maxTex=16384`.
+  - `probe_etc.exe` (nueva): 51 formatos comprimidos disponibles; subida +
+    dibujo + `glReadPixels` correctos `(255,2,2)` para ETC2_RGBA8_EAC,
+    ETC2_RGB8 y ETC1_RGB8_OES.
+  - Layout: solo `D3D12\D3D12Core.dll` (Agility SDK 1.618.5) junto a
+    `opengl32.dll` funciona; copia solo en la raíz falla (error 126).
+- **Lanzador T24 (`launcher.c`, `launcher_ui.c`)**:
+  - `GFX_GLES` → `-force-gles30` (Mesa solo da ES 3.0) y alias `gles-mesa`,
+    `gles-d3d12`, `mesa`, `gles30`; exige `opengl32.dll` y
+    `D3D12\D3D12Core.dll`; define `GALLIUM_DRIVER=d3d12` si no existe.
+  - `renderer`/ICD Vulkan se aplica **solo** con API efectiva Vulkan/Auto o
+    `-force-vulkan` en argv; con GLES/D3D12 ya no se cuela
+    `VK_DRIVER_FILES`/`VK_ADD_DRIVER_FILES`.
+  - `VK_LOADER_LAYERS_DISABLE=~all~` por defecto (salvo variable propia o
+    `LAC_KEEP_VK_LAYERS=1`) para evitar capas implícitas de OBS/TikTok/RTSS.
+  - Menú: etiqueta «GLES 3.0 (Mesa/D3D12, experimental)», textos actualizados,
+    combo «Modo Vulkan (ICD)» deshabilitado si la API no es Vulkan/Auto.
+- **Verificación**: `build_launcher.cmd` OK (`LAC.exe` 209.408 B SHA1
+  `faa337e332519983187123b4cb62f09d5fb7a697`); `-Wall -Wextra` sin warnings.
+  Stub `LACGame.exe` en sandbox con `cmd.exe` (`logs/launcher_test_t24.log`):
+  36/36 comprobaciones OK (gles, vulkan+swiftshader, vulkan+auto, d3d12,
+  auto+gpu, entorno del usuario, `LAC_KEEP_VK_LAYERS=1`, `LAC_GRAPHICS_API`,
+  flags manuales `-force-gles`/`-force-vulkan`, alias `gles-mesa`).
+- **Entrega** (sin ZIP, regla vigente): copiados a `dist/LosAngelesCrimes-PC/`
+  `opengl32.dll` (Mesa), `D3D12\D3D12Core.dll` (Agility 1.618.5), `LAC.exe`,
+  `licenses/` (Mesa MIT/SGI-B, Microsoft DirectX/Agility) y
+  `LICENCIAS-TERCEROS.txt` actualizado; `PCSettings.json` de dist con
+  `renderer: "auto"`, `graphicsApi: "gles"` (SHA1
+  `52393b88cff204139cf4ef30f6f10aa3721d97e0`). `LAC.exe` también en
+  `UnityRecomp/run/LAC/`. Documentado en `docs/PATCHES.md` §34,
+  `docs/TODO_BUGS_2026-12-19.md` T24, `docs/AGENT_HANDOFF.md` §4q,
+  `soporte_vulkan/README.md` y `README.md`; repo sincronizado (commit+push).
+- **Pendiente**: prueba en vivo del usuario con `dist/LosAngelesCrimes-PC/`
+  (GLES-Mesa/D3D12 por defecto; si falla, elegir Vulkan en el menú y enviar
+  logs, `Crash_*` y FPS). Posible limitación: shaders `#version 310 es` sobre
+  contexto ES 3.0; no verificable en sandbox sin lanzar el juego.

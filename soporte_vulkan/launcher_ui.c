@@ -54,8 +54,8 @@ typedef struct
 
 static const char *const kApiValues[] = {"vulkan", "gles", "d3d11", "d3d12", "glcore", "auto"};
 static const wchar_t *const kApiLabels[] = {
-    L"Vulkan (recomendado)",
-    L"OpenGL ES 3 (experimental)",
+    L"Vulkan (GPU; recomendado)",
+    L"GLES 3.0 (Mesa/D3D12, experimental)",
     L"Direct3D 11 (experimental, sin shaders)",
     L"Direct3D 12 (experimental, sin shaders)",
     L"OpenGL Core (experimental, sin shaders)",
@@ -70,6 +70,23 @@ static const wchar_t *const kRendererLabels[] = {
     L"Solo CPU (SwiftShader)"
 };
 static const int kRendererCount = (int)(sizeof(kRendererValues) / sizeof(kRendererValues[0]));
+
+// El modo de ICD Vulkan (renderer) solo aplica a Vulkan y Auto.
+static int ApiIndexUsesVulkan(int apiSel)
+{
+    if (apiSel < 0 || apiSel >= kApiCount)
+        return 0;
+    return strcmp(kApiValues[apiSel], "vulkan") == 0 || strcmp(kApiValues[apiSel], "auto") == 0;
+}
+
+static void UpdateRendererAvailability(UiState *ui)
+{
+    int apiSel = (int)SendMessageW(ui->apiCombo, CB_GETCURSEL, 0, 0);
+    BOOL usesVk = ApiIndexUsesVulkan(apiSel) ? TRUE : FALSE;
+    EnableWindow(ui->rendererCombo, usesVk);
+    if (!usesVk)
+        SendMessageW(ui->rendererCombo, CB_SETCURSEL, 0, 0); // se guarda "auto"
+}
 
 static const int kFpsValues[] = {30, 60, 90, 120, 144, 240, 0};
 static const wchar_t *const kFpsLabels[] = {L"30", L"60", L"90", L"120", L"144", L"240", L"Sin límite"};
@@ -520,7 +537,8 @@ static int ValidateAndSave(UiState *ui)
 
     CopyAscii(ui->cfg.profile, sizeof(ui->cfg.profile), "lac");
     CopyAscii(ui->cfg.graphicsApi, sizeof(ui->cfg.graphicsApi), kApiValues[apiSel]);
-    CopyAscii(ui->cfg.renderer, sizeof(ui->cfg.renderer), kRendererValues[rendSel]);
+    CopyAscii(ui->cfg.renderer, sizeof(ui->cfg.renderer),
+              ApiIndexUsesVulkan(apiSel) ? kRendererValues[rendSel] : "auto");
     ui->cfg.width = width;
     ui->cfg.height = height;
     ui->cfg.fullscreen = SendMessageW(ui->fullscreenCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -553,10 +571,10 @@ static void CreateControls(UiState *ui)
     for (int i = 0; i < kApiCount; ++i)
         SendMessageW(ui->apiCombo, CB_ADDSTRING, 0, (LPARAM)kApiLabels[i]);
     AddCtl(ui, L"STATIC",
-           L"En este equipo solo Vulkan ha abierto el juego; las demás son experimentales.",
+           L"GLES = Mesa/D3D12 (experimental). D3D11/D3D12/GL Core no tienen shaders.",
            SS_LEFT, 148, 58, 430, 18, 0);
 
-    AddCtl(ui, L"STATIC", L"Modo Vulkan:", SS_LEFT, 32, 86, 110, 18, 0);
+    AddCtl(ui, L"STATIC", L"Modo Vulkan (ICD):", SS_LEFT, 32, 86, 114, 18, 0);
     ui->rendererCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
                                148, 82, 320, 200, IDC_RENDERER);
     for (int i = 0; i < kRendererCount; ++i)
@@ -677,6 +695,7 @@ static void LoadIntoControls(UiState *ui)
     SendMessageW(ui->invertCheck, BM_SETCHECK,
                  ui->cfg.invertY ? BST_CHECKED : BST_UNCHECKED, 0);
     RefreshActionList(ui, 0);
+    UpdateRendererAvailability(ui);
     ui->loading = 0;
     UpdatePresetSelection(ui);
 }
@@ -723,8 +742,13 @@ static LRESULT CALLBACK MenuWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
         if (id == IDC_GFX_API && code == CBN_SELCHANGE)
         {
             int sel = (int)SendMessageW(ui->apiCombo, CB_GETCURSEL, 0, 0);
-            if (sel > 0)
-                SetStatus(ui, L"Aviso: solo Vulkan ha abierto el juego en este equipo; esa API es experimental.");
+            UpdateRendererAvailability(ui);
+            if (sel == 1)
+                SetStatus(ui, L"GLES 3.0 usa Mesa sobre D3D12 (experimental); pulsa Jugar para probarlo.");
+            else if (!ApiIndexUsesVulkan(sel))
+                SetStatus(ui, L"Esta API no trae shaders en el juego; usa Vulkan o GLES 3.0.");
+            else
+                SetStatus(ui, L"Vulkan usa la GPU; el modo de ICD se elige en «Modo Vulkan (ICD)».");
             return 0;
         }
         if (id == IDC_PRESET && code == CBN_SELCHANGE)
