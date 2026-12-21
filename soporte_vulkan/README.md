@@ -474,3 +474,18 @@ vuelve a copiar el player desde la plantilla de Unity.
   probar `Simple`, `Rápida` y `Mínima` en rampas, ciudad y mundo LAN con
   1000/3000 objetos (y T29). Detalle en `docs/PATCHES.md` §41 y
   `docs/AGENT_HANDOFF.md` §4x.
+
+## Lista de servidores: sin límite de ping (T31, 2026-12-21, pendiente de prueba)
+
+- `UnityRecomp/tools/patch_server_list.py` (`--check`) quita el tope de
+  `<= 300 ms` en `MenuCommunity::ShowServerPing` (`recomp_003.cpp`, `153ae64`) y
+  la ocultación inicial `SetActive(false)` en
+  `MenuCommunity/<GetServers>d__78::MoveNext` (`recomp_000.cpp`, `15407b4`), de
+  modo que los servidores con ping `> 300 ms` o `X` siempre muestren el botón
+  **JOIN**. Conserva `Password..`, `UPDATE` (versión distinta) y servidores
+  llenos.
+- `dist/LosAngelesCrimes-PC/GameAssembly.dll` y `UnityRecomp/run/LAC/`
+  actualizados a SHA1 `6eb3b0107657bdc888a038a22f5e59307c8b6073` (PDB SHA1
+  `0457591b98aaacfd1b77c57e2471fb8a2658b26d`; `logs/build_lac_t31.log`). La DLL
+  anterior en uso quedó como `GameAssembly.dll.old_t31`. **Sin ZIP**.
+- Detalle en `docs/PATCHES.md` §42 y `docs/AGENT_HANDOFF.md` §4y.

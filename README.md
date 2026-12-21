@@ -100,6 +100,17 @@ otra persona pueda continuar el trabajo.
   `UnityRecomp/run/LAC/`; `PCSettings.json` con `"quality": "simple"` (SHA1
   `ab0c48fb60e2cd79a7d461ed3a5f5796db60c6d1`); **sin ZIP**. Detalle en
   `docs/PATCHES.md` §41 y `docs/AGENT_HANDOFF.md` §4x.
+- **T31 (2026-12-21, pendiente de prueba en vivo del usuario)**: lista de
+  servidores sin límite de ping (`<= 300 ms`) ni ocultación inicial del botón
+  **JOIN** para servidores con `X` o sin respuesta de ping. Parche reproducible
+  `UnityRecomp/tools/patch_server_list.py` sobre
+  `MenuCommunity::ShowServerPing` (`recomp_003.cpp`, `153ae64`) y
+  `MenuCommunity/<GetServers>d__78::MoveNext` (`recomp_000.cpp`, `15407b4`);
+  conserva `Password..`, `UPDATE` (versión distinta) y servidores llenos.
+  `GameAssembly.dll` SHA1 `6eb3b0107657bdc888a038a22f5e59307c8b6073`, PDB SHA1
+  `0457591b98aaacfd1b77c57e2471fb8a2658b26d` en `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`; **sin ZIP**. Detalle en `docs/PATCHES.md` §42 y
+  `docs/AGENT_HANDOFF.md` §4y.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
   `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:

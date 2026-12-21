@@ -2017,4 +2017,15 @@ no hacen nada, literalmente están totalmente bug».
   - Copiados a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. `dist/LosAngelesCrimes-PC/PCSettings.json` actualizado añadiendo `"quality": "simple"` (SHA1 `ab0c48fb60e2cd79a7d461ed3a5f5796db60c6d1`). `lac_windowing.dll`, `UnityPlayer.dll` y `opengl32.dll` sin cambios. **Sin ZIP** (no se creó `dist/LosAngelesCrimes-PC.zip`).
 - **Validación**: **pendiente de prueba en vivo del usuario** (regla vigente: no lanzar el juego en pruebas propias). Probar cerrando la partida antigua, abriendo `dist/LosAngelesCrimes-PC/LAC.exe` y comparando FPS en rampas, ciudad y LAN (1000 y 3000 objetos) con `Simple` (defecto), `Rápida` y `Mínima` (sin sombras), y confirmar también T29. Reportar FPS, calidad visual y estabilidad.
 
+## 42. Lista de servidores: quitar límite de ping (>300 ms / X) para el botón JOIN (T31, 2026-12-21)
+
+- **Petición**: «Quita el límite que tiene la lista de servidores, que si tengo más de 300 de ping no sale el botón de conectarse, y algunos simplemente no muestran el botón de conexión, haz que TODOS sean accesibles, asi tenga una X o ping alto».
+- **Causa raíz**:
+  1. `MenuCommunity::ShowServerPing` (`f_153ac28`, `recomp_003.cpp`, `153ae60`/`153ae64`): ejecutaba `cmp w8, #0x12d; cset w1, lo` (`(uint32_t)ping < 301`) para `GameObject::SetActive` del botón `JOIN`, ocultándolo si el ping era `> 300 ms` o `< 0` (`X`).
+  2. `MenuCommunity/<GetServers>d__78::MoveNext` (`f_153f5f4`, `recomp_000.cpp`, `15407b4`): inicializaba el botón `JOIN` con `SetActive(false)` en cada servidor normal (misma versión, no lleno, sin contraseña) hasta recibir un ping `<= 300`, dejando sin botón a los servidores que no respondían al ping (`X`).
+- **Solución reproducible (`UnityRecomp/tools/patch_server_list.py`)**: parche idempotente (con `--check`) sobre `UnityRecomp/build/LAC/recomp_gen/recomp_003.cpp` y `recomp_000.cpp` que fija `c.x[1] = uint32_t(1u);` en ambos puntos. Se conservan los colores/textos del ping (`X` / `ms`), la caja `Password..` para servidores con contraseña, el botón `UPDATE` para versiones distintas (`v1.9.9`) y el bloqueo de servidores llenos.
+- **Build y entrega**: `run.cmd build LAC` OK (`logs/build_lac_t31.log`: `glue: 35 sources, 1 compiled, 9s`, `recomp-recomp_gen: 97 sources, 2 compiled, 112s`, enlace `164.9 MB, 18s`). `GameAssembly.dll` SHA1 `6eb3b0107657bdc888a038a22f5e59307c8b6073`; `GameAssembly.pdb` SHA1 `0457591b98aaacfd1b77c57e2471fb8a2658b26d`; copiados a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Como el juego seguía abierto, la DLL anterior bloqueada se renombró a `dist/LosAngelesCrimes-PC/GameAssembly.dll.old_t31`. `LAC.exe` y `PCSettings.json` del usuario sin modificar. **Sin ZIP**.
+- **Validación**: **pendiente de prueba en vivo del usuario** (regla vigente: no lanzar el juego en pruebas propias). Cerrar la partida abierta, abrir `dist/LosAngelesCrimes-PC/LAC.exe` → `COMMUNITY` → `SERVERS` y comprobar que servidores con ping `> 300 ms` o `X` (como `Atari-PvP` o `EXTREMORP_PVPLIVRE`) muestran `JOIN` y permiten conectarse.
+
+
 
