@@ -8,6 +8,14 @@
 > Las secciones 4–4h describen el historial de las sesiones 1–8; para el estado
 > vigente ver **4i** y `docs/PATCHES.md` §22.
 
+> **Regla de entorno (obligatoria desde 2026-12-21): TODOS los comandos de
+> este proyecto se ejecutan desde WSL (Ubuntu 24.04, bash), no desde
+> PowerShell/CMD de Windows.** Las rutas de Windows se acceden como
+> `/mnt/c/...`; los scripts y ejecutables de Windows (`.cmd`, `.exe`, `LAC.exe`,
+> `git.exe`, etc.) se invocan desde WSL con su ruta `/mnt/c/...` o mediante
+> `cmd.exe /c ...` cuando haga falta el entorno Windows (p. ej. `env.cmd`). Ver
+> §3 («Entorno y rutas») y `docs/PATCHES.md` §38.
+
 ## 1. Qué se está haciendo
 
 Portar el juego Android **Los Angeles Crimes** (`com.MA.LAC`, de Mohammad Alizadeh /
@@ -47,7 +55,7 @@ Restricciones prácticas derivadas:
 - PC: Intel Core i5-7300U (4 hilos), 16 GB RAM, GPU Intel HD 620, C: ~250 GB (quedan ~21 GB libres),
   Y: share `\\172.16.20.101\nginx_dl` (~32 GB libres), Z: share `\\172.16.20.102\Archivos`
   (~750 GB libres; no montable en WSL sin admin, pero Windows sí lo ve).
-- WSL: Ubuntu 24.04 (sin sudo). Los repos de investigación están en `/tmp/opencode/`.
+- **WSL: Ubuntu 24.04 (sin sudo). Todos los comandos del proyecto se ejecutan desde WSL (bash), para TODOS los comandos usar WSL; nunca directamente en PowerShell/CMD.** Los repos de investigación están en `/tmp/opencode/`.
 - **Raíz de trabajo del port (Windows, ruta corta): `C:\Users\Admin\Documents\proyectos\port_lac_pc` = `/mnt/c/Users/Admin/Documents/proyectos/port_lac_pc` en WSL.**
   - `C:\Users\Admin\Documents\proyectos\port_lac_pc\UnityRecomp\` — checkout de UnityRecomp (copia de `/tmp/opencode/UnityRecomp`).
   - `C:\Users\Admin\Documents\proyectos\port_lac_pc\deps\ndk\android-ndk-r27c\` — Android NDK r27c Windows (zip en `C:\Users\Admin\Documents\proyectos\port_lac_pc\deps\`).
@@ -1517,3 +1525,11 @@ Notas de invocación:
     (PID 54524); las pruebas se hicieron en carpeta temporal aislada.
 - Detalle técnico en `docs/PATCHES.md` §37 y `docs/TODO_BUGS_2026-12-19.md`
   T27; `docs/BITACORA.md` sesión 20. Repo `port_lac_pc_repo` sincronizado.
+
+## 4u. Regla de entorno (sesión 21, 2026-12-21)
+
+- **Para TODOS los comandos usar WSL** (Ubuntu 24.04, bash), nunca
+  directamente PowerShell/CMD de Windows. Las rutas de Windows se acceden como
+  `/mnt/c/...`; los `.cmd`/`.exe` se invocan desde WSL (`cmd.exe /c ...` o su
+  ruta `/mnt/c/...`). Sin cambios de código, binarios, `dist/` ni ZIP; detalle
+  en `docs/PATCHES.md` §38 y `docs/BITACORA.md` sesión 21.

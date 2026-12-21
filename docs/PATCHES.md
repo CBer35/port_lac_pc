@@ -1952,3 +1952,23 @@ no hacen nada, literalmente están totalmente bug».
     usuario desde el menú T26; aún sin `"language"`, que se añadirá al pulsar
     «Jugar»). No se tocó el ZIP. La partida en curso del usuario no se cerró
     durante estas pruebas.
+
+## 38. Regla de entorno: para TODOS los comandos usar WSL (2026-12-21)
+
+- **Instrucción del usuario**: «En este proyecto se estaba trabajando con wsl,
+  para TODOS LOS COMANDOS usa WSL. Deja claro en la documentación».
+- **Regla**: todos los comandos del proyecto (desarrollo, compilación,
+  pruebas, diagnóstico, empaquetado y git) se ejecutan desde **WSL (Ubuntu
+  24.04, bash)**; no se ejecutan comandos directamente en PowerShell/CMD de
+  Windows. La raíz del port es
+  `C:\Users\Admin\Documents\proyectos\port_lac_pc` =
+  `/mnt/c/Users/Admin/Documents/proyectos/port_lac_pc` en WSL. Las rutas de
+  Windows se usan como `/mnt/c/...`; los scripts y ejecutables de Windows
+  (`.cmd`, `.exe` como `LAC.exe`, `python.exe`, `git.exe`) se invocan desde WSL
+  con su ruta `/mnt/c/...` o mediante `cmd.exe /c ...` cuando haga falta el
+  entorno Windows (p. ej. `run.cmd`, `env.cmd`, `build_launcher.cmd`).
+- **Documentado en**: `docs/AGENT_HANDOFF.md` (cabecera y §3/§4u),
+  `docs/TODO_BUGS_2026-12-19.md`, `docs/COORDINACION.md`,
+  `soporte_vulkan/README.md`, `README.md` del repo y esta sección.
+- **Sin cambios de código, binarios, `dist/` ni ZIP.** Regla vigente para
+  todas las sesiones posteriores.

@@ -1,5 +1,11 @@
 # Soporte Vulkan / SwiftShader para LAC en Windows
 
+> **Regla de entorno:** **para TODOS los comandos usar WSL** (Ubuntu 24.04,
+> bash), no PowerShell/CMD de Windows. Las rutas de Windows se acceden como
+> `/mnt/c/...`; los `.cmd`/`.exe` (p. ej. `build_launcher.cmd`, `LAC.exe`) se
+> invocan desde WSL con `cmd.exe /c ...` o su ruta `/mnt/c/...`. Ver
+> `docs/AGENT_HANDOFF.md` §3 y `docs/PATCHES.md` §38.
+
 Objetivo: que `LAC.exe` arranque también en equipos sin GPU con Vulkan
 hardware utilizable, sin cambiar el backend en equipos que sí la tienen.
 

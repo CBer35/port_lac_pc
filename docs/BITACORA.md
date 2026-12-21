@@ -1517,3 +1517,20 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   T27, `docs/AGENT_HANDOFF.md` §4t, `soporte_vulkan/README.md` y `README.md`;
   sincronizado `port_lac_pc_repo` con commit+push a `main`. **Sin ZIP**
   (regla vigente).
+
+## 2026-12-21 — Sesión 21: regla de entorno — para TODOS los comandos usar WSL
+
+- **Instrucción del usuario**: «En este proyecto se estaba trabajando con wsl,
+  para TODOS LOS COMANDOS usa WSL. Deja claro en la documentación».
+- **Regla documentada** en `docs/AGENT_HANDOFF.md` (cabecera y §3),
+  `docs/TODO_BUGS_2026-12-19.md`, `docs/PATCHES.md` §38,
+  `docs/COORDINACION.md`, `soporte_vulkan/README.md` y `README.md` del repo:
+  todos los comandos del proyecto (desarrollo, compilación, pruebas,
+  diagnóstico, empaquetado y git) se ejecutan desde **WSL (Ubuntu 24.04,
+  bash)**, no directamente en PowerShell/CMD de Windows. Las rutas de Windows
+  se acceden como `/mnt/c/...`; los scripts/ejecutables de Windows (`.cmd`,
+  `.exe`, `LAC.exe`, `git.exe`, etc.) se invocan desde WSL con su ruta
+  `/mnt/c/...` o mediante `cmd.exe /c ...` cuando haga falta el entorno
+  Windows (p. ej. `env.cmd`).
+- **Sin cambios de código, binarios, `dist/` ni ZIP.** Repo
+  `port_lac_pc_repo` sincronizado con commit+push a `main`.

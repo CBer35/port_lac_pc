@@ -1,5 +1,11 @@
 # Coordinación entre agentes — port LAC (PC nativo Windows x64)
 
+> **Regla de entorno (2026-12-21): para TODOS los comandos usar WSL** (Ubuntu
+> 24.04, bash); no ejecutar comandos directamente en PowerShell/CMD de Windows.
+> Las rutas de Windows son `/mnt/c/...` y los `.cmd`/`.exe` se invocan desde
+> WSL (`cmd.exe /c ...` o su ruta `/mnt/c/...`). Ver `docs/AGENT_HANDOFF.md` §3
+> y `docs/PATCHES.md` §38.
+
 Tablero compartido. Actualizar la propia sección y no editar la del otro agente.
 Última actualización: 2026-12-17 10:50 (Agente A: actualización del juego 64→65 / 2.0.1 extraída; rebuild en curso).
 

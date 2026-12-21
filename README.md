@@ -6,6 +6,14 @@ Repositorio de desarrollo y documentación del port nativo Windows x64 de
 solo código del port, parches reproducibles, scripts y documentación para que
 otra persona pueda continuar el trabajo.
 
+> **Regla de entorno (obligatoria): para TODOS los comandos usar WSL**
+> (Ubuntu 24.04, bash); no ejecutar comandos directamente en PowerShell/CMD de
+> Windows. Las rutas de Windows se acceden como `/mnt/c/...`; los scripts y
+> ejecutables de Windows (`.cmd`, `.exe`, `LAC.exe`, `git.exe`, etc.) se
+> invocan desde WSL con su ruta `/mnt/c/...` o mediante `cmd.exe /c ...` cuando
+> haga falta el entorno Windows (p. ej. `env.cmd`). Ver
+> `docs/AGENT_HANDOFF.md` §3 y `docs/PATCHES.md` §38.
+
 ## Estado actual (2026-12-21)
 
 - El renderizado real lo hace `UnityPlayer.dll` + el driver gráfico de la GPU
@@ -163,20 +171,21 @@ hacer commit, comprobar que no se cuela nada propietario ni datos personales.
 2. Reconstruir el entorno local según `docs/AGENT_HANDOFF.md` y
    `UnityRecomp/docs/SETUP.md`; copiar este repo sobre la copia de trabajo si
    se parte de cero.
-3. Para el host de ventana Rust:
-   ```bat
-   cd UnityRecomp\recomp\windowing_rs
+3. Para el host de ventana Rust (desde WSL):
+   ```bash
+   cd /mnt/c/Users/Admin/Documents/proyectos/port_lac_pc/UnityRecomp/recomp/windowing_rs
    cargo build --release
    ```
-4. Para el glue/enlace de `GameAssembly.dll` (evitar rebuilds largos si no se
-   tocó el código traducido):
-   ```bat
-   run.cmd build LAC
+4. Para el glue/enlace de `GameAssembly.dll` (desde WSL; evitar rebuilds
+   largos si no se tocó el código traducido):
+   ```bash
+   cmd.exe /c C:/Users/Admin/Documents/proyectos/port_lac_pc/run.cmd build LAC
    ```
-5. Tras tocar `UnityPlayer.dll` o copiarlo de la plantilla, reaplicar:
-   ```bat
-   python soporte_vulkan\patch_unityplayer.py <ruta>\UnityPlayer.dll
-   python soporte_vulkan\patch_unityplayer.py --check <ruta>\UnityPlayer.dll
+5. Tras tocar `UnityPlayer.dll` o copiarlo de la plantilla, reaplicar (desde
+   WSL, con la raíz del port como directorio de trabajo):
+   ```bash
+   python3 soporte_vulkan/patch_unityplayer.py <ruta>/UnityPlayer.dll
+   python3 soporte_vulkan/patch_unityplayer.py --check <ruta>/UnityPlayer.dll
    ```
 6. No publicar binarios del juego ni assets. Las pruebas en vivo se coordinan
    con el usuario; en desarrollo solo se analiza código/logs, se compila y se
