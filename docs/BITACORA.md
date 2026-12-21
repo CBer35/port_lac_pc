@@ -1111,7 +1111,7 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   línea de lanzamiento. Si empeorara, `set LAC_NO_VK_SAFE_ARGS=1`; enviar `Player.log`,
   `unityrecomp_recomp.log`, `unityrecomp_stderr.log` y `Crashes` nuevos si persiste.
 
-## 2026-12-20 — Sesión 15: renderizador alternativo sin Vulkan (T22, GLES por defecto)
+## 2026-12-20 — Sesión 15: selector de renderizador (T22); GLES falla y se vuelve a Vulkan por defecto
 
 - **Petición del usuario**: «Ponlo sin vulkan, con otro renderizador?». Se revisaron las API
   del `UnityPlayer.dll` 6000.3.18f1 y los shaders del build: los 66 shaders tienen
@@ -1157,3 +1157,84 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   partida. Si GLES vuelve a abortar antes de renderizar (`0xC0000409`), poner
   `"graphicsApi": "vulkan"` en `PCSettings.json` o `set LAC_GRAPHICS_API=vulkan` para
   volver a Vulkan (con T21) y enviar `Player.log`, logs del port y `Crash_*`.
+
+### Cierre T22: prueba en vivo y vuelta a Vulkan (22:23–22:45)
+
+- **Prueba autorizada por el usuario** («prueba únicamente que abra el juego»), en
+  `dist/LosAngelesCrimes-PC/`:
+  - GLES: `LACGame.exe -force-gles` (y `-force-gles20/30/31/32`,
+    `-force-desktop-glcontext`) crashea a los ~1,8–2,0 s en `igc64`
+    (`glDrawElements` → `ig9icd64` → `OpenCompiler9`/`OpenOGLCompiler` →
+    `igc64+0x1314C21`, acceso `C0000005`; salida `0xC0000374`), sin swapchain.
+  - D3D11 (`-force-gfx-without-build`): ventana viva pero shaders ausentes
+    (plataforma 4), pantalla magenta; D3D12 falla el dispositivo (`0x887e0003`) y
+    cae a Vulkan; GL Core sin shaders (plataforma 15).
+  - `LAC.exe -force-vulkan` (Vulkan + flags T21): abre, splash y llega a partida
+    (`InitializeOrResetSwapChain 1280x720`, `ThreadLog initialized`,
+    `NewTerrainRamps`, `MehmarAktir Respawned.`), vivo >28 s. El usuario confirmó
+    «Ya abre correctamente».
+- **Estado final**: `"graphicsApi": "vulkan"` en los tres `PCSettings.json`
+  (`dist/LosAngelesCrimes-PC/`, `UnityRecomp/run/LAC/`, `UnityRecomp/profiles/lac/`);
+  se conserva el selector `gles`/`vulkan`/`auto`/`d3d11`/`d3d12`/`glcore` y el
+  `LAC.exe` T22 (174.592 B SHA1 `08710815af2b777b0a75159b98dd57ac40c89c13`).
+  `boot.config` sigue con `force-vulkan=1`. Sin cambios en Rust,
+  `GameAssembly.dll` ni `UnityPlayer.dll`.
+- **Entrega**: `dist/LosAngelesCrimes-PC/` limpiado de logs/`userdata/` y
+  `dist/LosAngelesCrimes-PC.zip` regenerado con `graphicsApi: "vulkan"` y validado
+  con `unzip -tq` (logs `logs/zip_t22b.*`, `logs/unzip_t22b.*`; tamaño/hashes en
+  `docs/AGENT_HANDOFF.md` §4o, cierre T22). Documentado en `docs/PATCHES.md` §32,
+  `docs/TODO_BUGS_2026-12-19.md` T22, `docs/AGENT_HANDOFF.md` §4o y
+  `soporte_vulkan/README.md`. *(Nota posterior, 22:33: el usuario volvió a
+  sufrir un crash con Vulkan+flags T21 desde `dist`; ver sesión 16.)*
+
+## 2026-12-20 — Sesión 16: menú gráfico del lanzador (T23) y aviso de crash Vulkan
+
+- **Petición del usuario (22:45)**: «Crea un menu grafico sencillo sin mucho
+  retoque visual y facil de usar, para cambiar TODO al iniciar el juego, que se
+  pueda elegir la resolucion, los controles y la api grafica».
+- **Implementado**: menú Win32 nativo en `LAC.exe` (T23): `launcher_ui.c/h`
+  (ventana `LacLauncherMenu`, 620x636 cliente, controles clásicos Win32),
+  `launcher_config.c/h` (parser/guardado atómico de `PCSettings.json` con los
+  campos de `LacConfig` y las 21 acciones), `launcher.c` (llama al menú antes
+  de lanzar si no hay flags de omisión) y `build_launcher.cmd` (tres `.c` +
+  `gdi32`). Incluye API gráfica, modo Vulkan, resolución con preajustes o
+  personalizada, pantalla completa, FPS, volumen, sensibilidad, invertir Y y
+  edición de las 21 acciones con captura de teclado/ratón (Esc cancela),
+  restablecer control/todos con confirmación y aviso de duplicados. «Jugar»
+  guarda y lanza; «Salir» cierra sin lanzar. `-console`, `-no-menu`, `-direct`,
+  `-force-gfx-without-build` y los flags de API por argv omiten el menú.
+- **Corrección**: `BufAppend` de `launcher_config.c` pasaba `NULL` a
+  `HeapReAlloc` en el primer bloque; ahora usa `HeapAlloc` si `b->data` es
+  nulo. `logs/config_test.exe`: `ALL OK` y JSON válido tras guardar (Python).
+- **Verificación en sandbox** (sin juego real; `logs/ui_test*`): captura
+  `logs/ui_test/menu.png` (775x795, sin solapes), stub `LACGame.exe` con
+  `GetCommandLineW`/cwd; probados preset→personalizada, API d3d11/vulkan y sus
+  flags, volumen/sensibilidad con coma, captura de `Z`/`J`/`Mouse0`, Esc,
+  restablecer control y todos (con confirmación), «Salir» sin lanzamiento,
+  `-no-menu` y `-force-vulkan` directos. Compilación `-Wall -Wextra` sin
+  warnings. `LAC.exe` final 207.872 B SHA1
+  `139b7c68bf0075accbb203835df6846f2c5b9f28`, copiado a `dist/LosAngelesCrimes-PC/`
+  y `UnityRecomp/run/LAC/`. Sin cambios en Rust, `pc_input.cpp`,
+  `GameAssembly.dll` ni `UnityPlayer.dll`.
+- **Aviso**: a las 22:33:16 el usuario probó el ZIP T22 desde `dist` con
+  Vulkan+flags T21 y el juego **volvió a crashear** tras `[PlayerControl]
+  MehmarAktir Respawned.`; el log no trae pila y el crash sigue sin
+  diagnóstico. En la Intel HD 620 solo Vulkan abre (GLES crashea en `igc64`,
+  D3D11/D3D12/GL Core sin shaders), así que el menú no lo evita; pendiente de
+  logs/`Crash_*` nuevos. Documentado en `docs/PATCHES.md` §33,
+  `docs/TODO_BUGS_2026-12-19.md` (T23 y nota T21/T22), `docs/AGENT_HANDOFF.md`
+  §4p y `soporte_vulkan/README.md`.
+
+### Cierre T23: entrega
+
+- `dist/LosAngelesCrimes-PC/` limpio y con el `LAC.exe` T23 (207.872 B SHA1
+  `139b7c68bf0075accbb203835df6846f2c5b9f28`); `PCSettings.json` mantiene
+  `"graphicsApi": "vulkan"` (SHA1 `22ca982dde4c9a16aadececd4b65b1ef0fa9d85e`).
+- `dist/LosAngelesCrimes-PC.zip`: 1.023.021.056 B, 689 archivos, SHA1
+  `4c0076f6aeb2ae9ab6c9db25bfdc5f2be1074e64`, SHA256
+  `0c5cb2614c573307d2174c0a8b3a1b23b168a963b5bf8a89aa869310348cd169`;
+  `unzip -tq` sin errores (`logs/unzip_t23.log`, `logs/zip_t23_list.txt`); sin
+  `userdata/` ni `*.log`; `LAC.exe` en el ZIP con SHA1
+  `139b7c68bf0075accbb203835df6846f2c5b9f28`. Documentado en
+  `docs/PATCHES.md` §33, `docs/TODO_BUGS_2026-12-19.md` T23,
+  `docs/AGENT_HANDOFF.md` §4p, `soporte_vulkan/README.md` y `README.md`.

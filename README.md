@@ -9,44 +9,57 @@ otra persona pueda continuar el trabajo.
 ## Estado actual (2026-12-20)
 
 - El renderizado real lo hace `UnityPlayer.dll` + el driver gráfico de la GPU
-  (probado en Intel HD 620 con Vulkan `igvk64.dll` 31.0.101.2134; desde T22 se
-  pide OpenGL ES 3 sobre WGL por defecto). El port no reescribe el motor gráfico:
-  aporta el host de ventana/entrada, la capa de compatibilidad y parches
-  documentados sobre `UnityPlayer.dll`.
+  (probado en Intel HD 620 con Vulkan `igvk64.dll` 31.0.101.2134). El port no
+  reescribe el motor gráfico: aporta el host de ventana/entrada, la capa de
+  compatibilidad y parches documentados sobre `UnityPlayer.dll`.
 - **Resuelto y empaquetado**: host de ventana/WndProc en Rust
   (`UnityRecomp/recomp/windowing_rs` → `lac_windowing.dll`), resize diferido,
   F11 a pantalla completa real, minimizar/maximizar/restaurar/cerrar, entrada
   teclado/ratón, controles de helicóptero, HUD/editor de mapas, ventana sin
   recrear swapchain en tormenta.
-- **Aplicado (T22, pendiente de prueba en vivo)**: el renderizador por defecto pasa a
-  ser **OpenGL ES 3 sobre WGL (`-force-gles`), sin Vulkan**, seleccionable con
-  `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles` por defecto,
-  `vulkan`, y `d3d11`/`d3d12`/`glcore` experimentales; `auto` deja mandar a
-  `boot.config`). Los 66 shaders del juego tienen variantes `GLES3Plus` y `Vulkan`;
-  D3D11/D3D12/GL Core no tienen shaders y el player los rechaza como «not built from
-  editor». La prueba antigua de `-force-gles` (18-dic, build previo a
-  `force-gfx-direct=1` y al host Rust) abortaba a los 1,3 s con `0xC0000409` antes de
-  `InitializeOrResetSwapChain`; queda confirmar en vivo si el build actual pasa de ahí.
-  Si no, `"graphicsApi": "vulkan"` (o `LAC_GRAPHICS_API=vulkan`) restaura Vulkan.
-- **T21 (solo con Vulkan/auto, pendiente de prueba en vivo)**: parpadeo/alternancia
-  entre el fotograma anterior y el actual con audio funcionando, bugs gráficos
-  persistentes y `Crash!!!` en `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers
-  secundarios desde Unity). El timeout de presentación de 2 s (T20) no resolvió el
-  fallo. Con API Vulkan/auto, `LAC.exe` (`soporte_vulkan/launcher.c`) añade a la línea
-  de comandos de `LACGame.exe` `-vulkan-disable-secondary-commandbuffers` y
+- **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
+  `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`vulkan`, `gles`,
+  `auto`, y `d3d11`/`d3d12`/`glcore` experimentales). Se probaron todos en la
+  Intel HD 620: **solo Vulkan abre el juego**; `-force-gles` (OpenGL ES 3 sobre
+  WGL, también variantes 2.0/3.0/3.1/3.2 y `-force-desktop-glcontext`) crashea a
+  los ~1,8–2,0 s dentro del compilador OpenGL del driver Intel (`igc64`,
+  `C0000005`/`0xC0000374`) antes de crear el swapchain; D3D11 y GL Core abren
+  ventana pero no tienen shaders en los datos (plataforma 4/15 ausente; pantalla
+  magenta); D3D12 falla el dispositivo (`0x887e0003`) y cae a Vulkan. Por eso la
+  build distribuible volvió a `"graphicsApi": "vulkan"` (añade `-force-vulkan` +
+  flags T21) y `LAC.exe` sin argumentos abre el juego y llega a partida; el
+  selector se conserva para pruebas futuras.
+- **Menú gráfico al iniciar (T23)**: al abrir `LAC.exe` sin flags aparece una
+  ventana Win32 sencilla («Los Angeles Crimes - Configuración») para elegir API
+  gráfica y modo Vulkan, resolución/pantalla completa, límite de FPS, volumen,
+  sensibilidad, invertir Y y las 21 acciones de teclado/ratón (con captura de
+  tecla o botón del ratón, restablecer y aviso de duplicados). «Jugar» valida,
+  guarda `PCSettings.json` de forma atómica y lanza el juego; «Salir» cierra sin
+  lanzar. `-console`, `-no-menu`, `-direct`, `-force-gfx-without-build` o
+  cualquier flag de API por argv omiten el menú. Probado en sandbox con stub de
+  `LACGame.exe` (sin lanzar el juego real); detalle en `soporte_vulkan/README.md`.
+- **T21 (con Vulkan/auto)**: parpadeo/alternancia entre el fotograma anterior y
+  el actual con audio funcionando, bugs gráficos persistentes y `Crash!!!` en
+  `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers secundarios desde Unity).
+  El timeout de presentación de 2 s (T20) no resolvió el fallo. Con API
+  Vulkan/auto, `LAC.exe` (`soporte_vulkan/launcher.c`) añade a la línea de
+  comandos de `LACGame.exe` `-vulkan-disable-secondary-commandbuffers` y
   `-disable-vulkan-command-buffer-recycling` (Unity solo los lee de `argv`, no de
-  `boot.config`). Con GLES esos flags no se añaden. Ver
-  `docs/TODO_BUGS_2026-12-19.md` (T20–T22), `docs/PATCHES.md` §30–§32 y
-  `soporte_vulkan/README.md`.
-- **Pendiente de prueba en vivo del usuario** tras cada cambio; este repo se
-  mantiene sin ejecutar el juego en la PC de desarrollo.
+  `boot.config`); con GLES esos flags no se añaden. Con ellos el juego abre y
+  llega a partida; falta validar la estabilidad prolongada. **Aviso (22:33)**:
+  el usuario probó el ZIP desde `dist` con Vulkan+flags T21 y el juego volvió a
+  crashear tras `[PlayerControl] MehmarAktir Respawned.` (sin pila en el log);
+  el crash de Vulkan sigue abierto. Ver `docs/TODO_BUGS_2026-12-19.md`
+  (T20–T23), `docs/PATCHES.md` §30–§33 y `soporte_vulkan/README.md`.
+- Las pruebas en vivo se hicieron solo cuando el usuario las autorizó (T22:
+  comprobar que el juego abre); este repo no contiene binarios ni datos del juego.
 
 ## Contenido
 
 | Ruta | Contenido |
 | --- | --- |
 | `docs/` | Bitácora, handoff, parches, TODO de bugs e investigación. Empezar por `docs/AGENT_HANDOFF.md` y `docs/TODO_BUGS_2026-12-19.md`. |
-| `soporte_vulkan/` | Lanzador `launcher.c` (`LAC.exe`), parche reproducible `patch_unityplayer.py` y notas de soporte Vulkan/SwiftShader. |
+| `soporte_vulkan/` | Lanzador y menú gráfico Win32 (`launcher.c`, `launcher_ui.c/h`, `launcher_config.c/h`), parche reproducible `patch_unityplayer.py` y notas de soporte Vulkan/SwiftShader. |
 | `UnityRecomp/recomp/` | Código del port: capa Windows (`winbuild/pc_input.cpp`), imports/xlat, runtime y host Rust `windowing_rs/`. |
 | `UnityRecomp/tools/` | Herramientas de build/recompilación de UnityRecomp (base upstream + ajustes del port). |
 | `run.cmd`, `env.cmd`, `build_stub.cmd`, etc. | Scripts de build/prueba usados en la máquina de desarrollo. Ajustar rutas locales de `env.cmd` antes de usarlos. |

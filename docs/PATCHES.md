@@ -1379,164 +1379,145 @@ descritos aquí para poder reaplicarlos al actualizar UnityRecomp.
   `1257dec9a3e9e1d5591a9ce7725ad01a11e754f5721df178b47dcd390180b899`; `unzip -tq` sin
   errores (`logs/zip_t20.log`, `logs/unzip_t20.log`); `UnityPlayer.dll` dentro del ZIP con
   SHA1 `0b2f733133a8fbb9f5cd0a5a6454c487f03c31ff`.
-- **Prueba en vivo pendiente del usuario**: usar el ZIP regenerado, cerrar OBS/TikTok
-  LIVE/RTSS/overlays Vulkan, lanzar `dist\LosAngelesCrimes-PC\LAC.exe` (opcional
-  `-console`), jugar partida normal incluido mapa de las rampas y comprobar que no hay
-  parpadeo/corrupción ni cuelgue. Si el parpadeo persistiera, alternativas:
-  `wait-for-present=after-script-late-update` o `force-gfx-st=1` en
-  `LACGame_Data/boot.config`, actualizar driver Intel 31.0.101.2145+, y enviar
-  `Player.log`/`unityrecomp_recomp.log`/`Crash_*` nuevos.
+- **Prueba en vivo (2026-12-20 22:23–22:29, autorizada por el usuario: «prueba
+  únicamente que abra el juego»; en `dist/LosAngelesCrimes-PC/`)**:
+  - `LACGame.exe -force-gles` (y `-force-gles20/30/31/32`,
+    `-force-desktop-glcontext`): crea el contexto (ES 3.2/3.1/3.0 o GL 4.5),
+    pasa física/input y **crashea a los ~1,8–2,0 s** en el primer dibujado
+    (`glDrawElements` → `ig9icd64` → `OpenCompiler9`/`OpenOGLCompiler` → `igc64`,
+    fallo de acceso `C0000005` en `igc64+0x1314C21` visto con `dbg_launch.exe`,
+    salida `0xC0000374`), sin `InitializeOrResetSwapChain`; confirma el fallo de la
+    prueba antigua con el build actual (`logs/backend_gles*.log`).
+  - `-force-d3d11 -force-gfx-without-build`: abre ventana y dispositivo D3D11
+    (Intel HD 620), queda vivo, pero todos los shaders fallan
+    (`Desired shader compiler platform 4 is not available in shader blob`) y la
+    captura es magenta; no jugable (`logs/backend_d3d11_pw.log`).
+  - `-force-d3d12 -force-gfx-without-build`: `d3d12: failed to create D3D12
+    device (0x887e0003)` y cae a Vulkan (`logs/backend_d3d12_pw.log`).
+  - `-force-glcore -force-gfx-without-build`: crea OpenGL 4.5 pero sin shaders
+    (plataforma 15 ausente); no jugable (`logs/backend_glcore.log`).
+  - `LAC.exe -force-vulkan` (Vulkan + flags T21): abre ventana, splash y llega a
+    la partida (`InitializeOrResetSwapChain 1280x720`, `ThreadLog initialized`,
+    `NewTerrainRamps`, `[ServerGameManager] Waiting to spawn..`,
+    `[PlayerControl] MehmarAktir Respawned.`), vivo >28 s. El usuario confirmó
+    «Ya abre correctamente».
+- **Decisión final T22**: se mantiene el selector `graphicsApi`/`LAC_GRAPHICS_API` y
+  el lanzador T22, pero **`PCSettings.json` vuelve a `"graphicsApi": "vulkan"`** en
+  `dist/LosAngelesCrimes-PC/`, `UnityRecomp/run/LAC/` y
+  `UnityRecomp/profiles/lac/` para que `LAC.exe` sin argumentos pida `-force-vulkan` +
+  flags T21 (la única API que abre el juego en esta GPU). `boot.config` sigue con
+  `force-vulkan=1`. `LAC.exe` no cambia (174.592 B SHA1
+  `08710815af2b777b0a75159b98dd57ac40c89c13`). Sin rebuild de Rust,
+  `GameAssembly.dll` ni `UnityPlayer.dll`.
+- **Entrega final**: `dist/LosAngelesCrimes-PC/` limpiado y
+  `dist/LosAngelesCrimes-PC.zip` regenerado con `graphicsApi: "vulkan"`; tamaño,
+  entradas y hashes en `docs/BITACORA.md` sesión 15 (cierre). *(Nota posterior,
+  22:33: el usuario volvió a sufrir un crash con Vulkan+flags T21 desde `dist`;
+  ver §33.)*
 
-## 31. Alternancia de fotogramas + crash en command buffers secundarios: flags Vulkan por argv (T21, 2026-12-20)
+## 33. Menú gráfico al iniciar el juego (T23, 2026-12-20)
 
-- **Prueba en vivo de T20 (17:15–17:17)**: `Player.log` muestra arranque Vulkan
-  correcto (Intel HD 620, `InitializeOrResetSwapChain 1280x720` una vez, sin mensajes de
-  ventana posteriores), flujo normal hasta `NewTerrainRamps` → `[PlayerControl]
-  MehmarAktir Respawned.` → `[GameManager][Ad] played long enough to show ads.` →
-  `Crash!!!`. El audio funcionaba, pero la imagen alternaba entre el fotograma anterior y
-  el actual y persistían bugs gráficos. El timeout de presentación de 2000 ms evitó el
-  cuelgue infinito, pero **no** era la causa raíz de la alternancia.
-- **Volcado `Crash_2026-12-20_211734357`** (`crash.dmp` 279.717 B):
-  `igvk64+0x5BC9E3` ← `igvk64+0x56A9D7` ← `UnityPlayer+0x88CF66` (justo tras
-  `call vkCmdExecuteCommands`) ← `UnityPlayer+0x88CB03` ← `+0x88E82E` ← `+0x8878D6` ←
-  `+0x885695` ← `+0x8863D4` ← `+0x886168` ← `+0x5C8D27` ← `+0x5C8D6B` ← `+0x5C9E0A` ←
-  `+0x5AC147` ← `+0x5AC272` ← `+0x7FBBA8` ← `+0x7FE0DD` ← `+0x800D80` ← `+0x800FCB` ←
-  `LACGame+0x11F6` ← `KERNEL32` ← `ntdll`. Instrucciones del fallo:
-  `igvk64+0x5bc9d5: mov 0x8af0(%r14),%rdx` (r14=`0x36d2d5018`, rdx=0) y
-  `igvk64+0x5bc9e3: xor 0x4(%rdx),%rcx` → puntero interno nulo del driver Intel
-  `igvk64.dll` 31.0.101.2134 al ejecutar command buffers secundarios desde Unity.
-  Módulos de terceros cargados en el proceso del juego: OBS `graphics-hook64.dll`,
-  TikTok `game_detour_64.dll` y RTSS `RTSSVkLayer64.dll`.
-- **Análisis de `UnityPlayer.dll` (Unity 6000.3.18f1)**:
-  - `180682db0(argc, argv)` guarda `argc` en `0x1821da138` y `argv` en `0x1821dc148`;
-    `180683030(key)` (comparación case-insensitive, acepta `-clave`/`--clave`) recorre
-    **solo** ese `argv` global. `boot.config` se carga y fusiona en otro mapa
-    (`0x1821d85a8`) mediante `1808001b0+` → `1812ac920`/`1812ac680`/`1812ac410`; por eso
-    estas dos claves **no** funcionan en `boot.config`, sí en la línea de comandos del
-    proceso hijo.
-  - `1808de28b`: `[rdi+0x890] = !180683030("vulkan-disable-secondary-commandbuffers")`
-    (cadena en `0x181dfec50`); por defecto los command buffers secundarios están
-    habilitados y el flag los desactiva (Unity graba en command buffers primarios y no
-    llama a `vkCmdExecuteCommands`).
-  - `1808de406`: `[rdi+0x8a6] = (!180683030("disable-vulkan-command-buffer-recycling")
-    && [[0x1821c1a50]+0x296]!=0)` (cadena en `0x181dfec28`); el flag desactiva el
-    reciclado de command buffers, que con la fence de presentación del driver Intel poco
-    fiable podía reutilizar listas aún en vuelo y reejecutar el frame anterior (imagen
-    que alterna entre el frame anterior y el actual).
-  - Descartado `force-vulkan-onscreen-swapchain` (`0x181dfde98`): es un `NamedOption`
-    estático en `0x182142d38` (`{clave, mapa 0x1821d85a8, default false}`, inicializado en
-    `180033680`) que solo se lee en `1808b89d1` (`180500e20`) para validar la clave XR
-    `xr-use-vulkan-offscreen-swapchain-no-main-display-buffer` (`0x181d9c998`); no es un
-    selector del swapchain de escritorio.
-  - `wait-for-present` (`180701500–1807016dc`), `vulkanNumSwapchainBuffers` (`0x181ef9960`),
-    `vulkanEnableLateAcquireNextImage` (`0x181ef9a88`) y `useFlipModelSwapchain`
-    (`0x181ef9f58`) se leen del mapa fusionado, pero no se cambiaron sin evidencia.
-- **Corrección (`soporte_vulkan/launcher.c`)**: el lanzador añade **siempre** a la línea
-  de comandos de `LACGame.exe`:
-  `-vulkan-disable-secondary-commandbuffers -disable-vulkan-command-buffer-recycling`
-  (mantiene los argumentos del usuario, quita `-console` como antes y ahora separa
-  correctamente con espacio).
-  - Opciones sin recompilar: `"gameArgs": "..."` en `PCSettings.json` (se añade),
-    `LAC_GAME_ARGS=...` (se añade), `LAC_NO_VK_SAFE_ARGS=1` (no añade los flags por
-    defecto) y `VK_LOADER_LAYERS_DISABLE=~all~` (evita capas Vulkan implícitas de
-    terceros como RTSS con el `vulkan-1.dll` incluido; los hooks por DLL de OBS/TikTok
-    requieren cerrarlos). En modo `-console` se muestra `[estado] Línea de lanzamiento:
-    ...`.
-  - Verificado con un `LACGame.exe` de prueba (`logs/launcher_test`, no es el juego) que
-    escribe su `GetCommandLineW`: por defecto, argumentos del usuario, `gameArgs` JSON,
-    `LAC_GAME_ARGS`, `LAC_NO_VK_SAFE_ARGS` y `-console -foo "bar baz"` generan la línea
-    esperada con los flags al final. `LAC.exe` recompilado con
-    `soporte_vulkan/build_launcher.cmd`: 171.520 B, SHA1
-    `5f16643a91df59e5d1cd842a8a1c2683c0ef7851`; copiado a `dist/LosAngelesCrimes-PC/` y
-    `UnityRecomp/run/LAC/`.
-  - No se tocó `pc_input.cpp`, Rust ni `UnityPlayer.dll` (se mantiene el timeout de
-    presentación de 2000 ms como red de seguridad contra el cuelgue infinito de
-    `vkWaitForFences`; `GameAssembly.dll` 164.846.080 B SHA1
-    `4c35bd3e68dce52f8de26ab80a389b6aed703d0c`, `lac_windowing.dll` 106.496 B SHA1
-    `797cbde02eab08ab10d969e2544e579e28ca1615`, `UnityPlayer.dll` SHA1
-    `0b2f733133a8fbb9f5cd0a5a6454c487f03c31ff`).
-- **Entrega**: `dist/LosAngelesCrimes-PC/` limpio (`userdata/`, `unityrecomp_recomp.log`
-  y `unityrecomp_stderr.log` de la prueba 17:15 eliminados); `dist/LosAngelesCrimes-PC.zip`
-  regenerado: 1.023.004.827 B, 689 entradas, SHA1
-  `a8f765421a80ec6aeef8fd523a16bc4fea144de1`, SHA256
-  `fbf3bf7611586862c1804812d76a42ea99edb9cac1ae1af66efb5bd531f3c55b`; `unzip -tq` sin
-  errores (`logs/zip_t21.log`, `logs/unzip_t21.log`). **Sin prueba en vivo**: cerrar
-  OBS/TikTok LIVE/RTSS, usar el ZIP nuevo y probar partida normal (incluido mapa de las
-  rampas) un buen rato; opcional `LAC.exe -console` para ver la línea de lanzamiento y
-  `set VK_LOADER_LAYERS_DISABLE=~all~` antes de lanzar. Si empeorara, probar
-  `set LAC_NO_VK_SAFE_ARGS=1` y enviar `Player.log`, `unityrecomp_recomp.log` y
-  `Crashes` nuevos.
+Al abrir `LAC.exe` sin argumentos aparece ahora una ventana Win32 propia
+(`Los Angeles Crimes - Configuración`, clase `LacLauncherMenu`, 620x636 de
+cliente, fuente Segoe UI 9 pt escalada por DPI) antes de lanzar `LACGame.exe`.
+Objetivo: que el usuario pueda cambiar todo lo habitual sin editar
+`PCSettings.json` a mano.
 
-## 32. Renderizador alternativo sin Vulkan: OpenGL ES 3 por defecto (T22, 2026-12-20)
+### Archivos y compilación
 
-- **Petición del usuario**: «Ponlo sin vulkan, con otro renderizador?». El renderizado real
-  vive en `UnityPlayer.dll` + driver gráfico; no se reescribe en Rust. Se revisaron las API
-  que soporta el reproductor Unity 6000.3.18f1 del port y las variantes de shader
-  compiladas en los datos del juego.
-- **Opciones analizadas**:
-  - `-force-gles`: `GfxDeviceGLES` sobre WGL (`opengl32.dll`; el player Windows no enlaza
-    `libEGL`/`libGLESv2`). Los 66 shaders del juego tienen variante **`GLES3Plus`** además
-    de `Vulkan`, así que es la única API no Vulkan con shaders compilados.
-  - `-force-d3d11`, `-force-d3d12`, `-force-glcore`: el player responde
-    `Forced GfxDevice '<API>' was not built from editor, shaders will not be available` y
-    `InitializeEngineGraphics failed`. Con `-force-gfx-without-build` (`0x180701559`, se
-    salta la comprobación de build) podría intentar crear el dispositivo, pero el build no
-    tiene variantes de shader D3D11/D3D12/GL Core: vía experimental, no apta para jugar.
-  - Prueba antigua de `-force-gles` (18-dic 00:50, `logs/backend_gles.log`, build anterior
-    a `force-gfx-direct=1` y al host Rust): inicializó `OpenGL ES 3.2 - Build
-    31.0.101.2134` sobre `Intel(R) HD Graphics 620`, pasó física e input
-    (`<RI> Input initialized.`) y abortó a los 1,3 s con código `3221226356`
-    (`0xC0000409`) sin llegar a `InitializeOrResetSwapChain`. No hay dump de ese caso. El
-    build actual añade `force-gfx-direct=1` (sin hilo de render separado) y el host de
-    ventana Rust, por lo que **queda pendiente comprobar en vivo** si GLES ya pasa de ahí.
-- **Cambio (`soporte_vulkan/launcher.c`)**:
-  - Nueva selección `graphicsApi` en `PCSettings.json` o variable `LAC_GRAPHICS_API`:
-    `gles` (por defecto; añade `-force-gles`), `vulkan` (añade `-force-vulkan` y los flags
-    seguros de T21), `d3d11`/`d3d12`/`glcore` (experimentales; añaden el flag de API y
-    `-force-gfx-without-build`), `auto` (no fuerza API, manda `boot.config`; añade T21).
-  - Los flags Vulkan de T21 (`-vulkan-disable-secondary-commandbuffers`,
-    `-disable-vulkan-command-buffer-recycling`) ahora **solo** se añaden en modo
-    `vulkan`/`auto`; con GLES no se pasan. `LAC_NO_VK_SAFE_ARGS=1` sigue funcionando.
-  - Si el usuario pasa por sí mismo `-force-vulkan`, `-force-gles*`, `-force-d3d11`,
-    `-force-d3d12` o `-force-glcore` a `LAC.exe`, el lanzador no añade su propio flag de
-    API y decide T21 según corresponda (Vulkan sí; resto no).
-  - En `-console` se añade `[estado] Renderizador gráfico solicitado: ...` antes de la
-    línea de lanzamiento.
-  - `PCSettings.json` de `dist/LosAngelesCrimes-PC/`, `UnityRecomp/run/LAC/` y
-    `UnityRecomp/profiles/lac/` llevan `"graphicsApi": "gles"`. `boot.config` no se toca
-    (`force-vulkan=1` sigue para arranques directos de `LACGame.exe`; verificado el 18-dic
-    que `-force-gles` en `argv` tiene prioridad sobre `force-vulkan=1`).
-- **Verificación sin ejecutar el juego**: `LAC.exe` recompilado con
-  `soporte_vulkan/build_launcher.cmd` (MSYS2 UCRT64): 174.592 B SHA1
-  `08710815af2b777b0a75159b98dd57ac40c89c13`, copiado a `dist/LosAngelesCrimes-PC/` y
-  `UnityRecomp/run/LAC/`. Con stub `LACGame.exe` que escribe `GetCommandLineW`
-  (`logs/launcher_test`, eliminado después) se comprobaron 12 casos: por defecto
-  (`-force-gles`), `graphicsApi: vulkan` (`-force-vulkan` + T21), `gles` + `gameArgs` +
-  `LAC_GAME_ARGS`, argumento de usuario `-force-vulkan` (sin `-force-gles`, con T21),
-  argumento `-force-d3d11` (sin flags añadidos), `d3d12`
-  (`-force-d3d12 -force-gfx-without-build`), valor inválido → GLES, `LAC_GRAPHICS_API=vulkan`
-  sobre config GLES, `LAC_GRAPHICS_API=auto`, `LAC_NO_VK_SAFE_ARGS=1` y `-console` con
-  argumentos/`gameArgs`. Todos dieron la línea esperada.
-  `logs/build_launcher_gles.log`.
-- **Entrega**: `dist/LosAngelesCrimes-PC/` limpiado (`userdata/`, `unityrecomp_recomp.log`,
-  `unityrecomp_stderr.log` de ejecuciones anteriores fuera); `dist/LosAngelesCrimes-PC.zip`
-  regenerado: 1.023.006.247 B, 689 entradas, SHA1
-  `983d4e9ede8a804642405dcc79b31368a64abeba`, SHA256
-  `e1917073573ef0a30d6923e65cfc2323b8c0f25cf57cdc9e1b4451ae2f480d6c`; `unzip -tq` sin
-  errores (`logs/zip_t22.log`, `logs/unzip_t22.log`), sin `userdata/` ni logs; `LAC.exe`
-  dentro del ZIP con SHA1 `08710815af2b777b0a75159b98dd57ac40c89c13` y
-  `PCSettings.json` SHA1 `6de73f05261e62368040d6bfb8813d58d5767fb2`. Sin cambios en
-  Rust, `pc_input.cpp`, `GameAssembly.dll` ni `UnityPlayer.dll` (se mantiene el parche
-  de timeout de 2000 ms).
-- **Prueba en vivo pendiente del usuario**:
-  1. Cerrar OBS/TikTok LIVE/RTTSS y overlays; usar el ZIP nuevo.
-  2. `LAC.exe -console`: la línea `[estado] Renderizador gráfico solicitado: OpenGL ES 3
-     (WGL)` y `[estado] Línea de lanzamiento: ...` debe incluir `-force-gles` (y no los flags
-     Vulkan). `Player.log` debe mostrar `Forcing GfxDevice: OpenGL ES 3` y
-     `OPENGL LOG: Creating OpenGL ES 3.2 graphics device ...`, y seguir hasta el menú/
-     partida.
-  3. Si GLES volviera a abortar antes de renderizar (`0xC0000409`, sin
-     `InitializeOrResetSwapChain`), volver a Vulkan sin tocar código: poner
-     `"graphicsApi": "vulkan"` en `PCSettings.json` (o `set LAC_GRAPHICS_API=vulkan`) y
-     enviar `Player.log`, `unityrecomp_recomp.log`/`unityrecomp_stderr.log` y cualquier
-     `Crash_*`. Opcionalmente probar `"gameArgs": "-force-desktop-glcontext"` con GLES.
+- **Nuevos** en `soporte_vulkan/`:
+  - `launcher_config.h`/`launcher_config.c` (`LacConfig`): valores por defecto
+    (Vulkan, modo auto, 1280x720, 60 FPS, volumen 1.0, sensibilidad 1.0, Y
+    normal, 21 acciones originales), parser JSON propio para `PCSettings.json`
+    (claves planas, `resolution` y `actions`) compatible con lo que lee
+    `pc_input.cpp`, y guardado atómico (`PCSettings.json.tmp` →
+    `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`). Escribe
+    `profile: "lac"` y todas las `actions`; no escribe `nativeInput`.
+  - `launcher_ui.h`/`launcher_ui.c` (`LacShowLauncherMenu`): interfaz Win32
+    clásica (combos, edits, checkbox, lista de acciones, botones) sin
+    dependencias externas; se enlaza `gdi32`.
+- **Modificados**: `launcher.c` (incluye el menú antes de resolver la API y
+  lanzar; `ShouldShowMenu()` decide si se muestra; `LAC.exe` sin configuración
+  usa Vulkan por defecto) y `build_launcher.cmd` (compila los tres `.c`).
+- `LAC.exe`: 207.872 B, SHA1 `139b7c68bf0075accbb203835df6846f2c5b9f28`
+  (`logs/launcher_ui.o`, `logs/launcher_config.o`, `logs/launcher.o`).
+
+### Ajustes que ofrece
+
+- **Gráficos**: API (`Vulkan (recomendado)`, `OpenGL ES 3 (experimental)`,
+  `Direct3D 11/12 (experimental, sin shaders)`, `OpenGL Core (experimental)`,
+  `Auto (boot.config)`); modo Vulkan (`automático`, `solo GPU`, `solo CPU
+  SwiftShader`); resolución con preajustes 800x600, 1024x576, 1280x720,
+  1366x768, 1600x900, 1920x1080, 2560x1440, 3840x2160 o ancho/alto
+  personalizados (640–7680 × 360–4320; al editar pasa a «Personalizada»);
+  pantalla completa al iniciar; límite FPS (30/60/90/120/144/240/sin límite);
+  volumen (0.0–1.0, acepta coma o punto decimal).
+- **Controles**: lista de 21 acciones con sus teclas/botones actuales;
+  «Cambiar tecla...» (o doble clic en la acción) captura la siguiente tecla o
+  botón del ratón (0–4) y Esc cancela; «Restablecer este control» y
+  «Restablecer todos» (pide confirmación y restablece solo las acciones);
+  sensibilidad (0.05–10) e invertir eje Y. Avisa si una tecla/botón queda
+  duplicado entre acciones.
+- **Jugar**: valida rangos, guarda `PCSettings.json` y continúa el arranque
+  normal con el flag de API correspondiente (`vulkan` → `-force-vulkan` +
+  flags T21; `gles` → `-force-gles`; `d3d11`/`d3d12`/`glcore` →
+  `-force-gfx-without-build`; `auto` → sin flag). **Salir** cierra sin lanzar.
+- **Omisión del menú**: `-console`, `-no-menu`, `-direct`,
+  `-force-gfx-without-build` o cualquier flag de API por argv
+  (`-force-vulkan`, `-force-gles*`, `-force-d3d11/12`, `-force-glcore`) lanzan
+  directamente como antes.
+
+### Verificación (sandbox, sin lanzar el juego real)
+
+- `logs/config_test.c` + `launcher_config.c`: carga `PCSettings.json` de
+  `dist`, modifica todos los campos y guarda; salida `ALL OK` y JSON validado
+  con Python (`gles`, `gpu`, 1600x900, fullscreen, 144 FPS, volumen 0.5,
+  sensibilidad 2.5, invertY, 21 acciones; antes fallaba porque `BufAppend`
+  pasaba `NULL` a `HeapReAlloc` y ahora usa `HeapAlloc` en el primer bloque).
+- Captura `UnityRecomp/tools/capture.ps1 -WindowClass LacLauncherMenu`:
+  `logs/ui_test/menu.png` (775x795, 70 colores, sin solapes ni cortes).
+- Pruebas con stub `LACGame.exe` que guarda `GetCommandLineW` y cwd
+  (`logs/ui_test/`, `logs/ui_test2/`, `logs/ui_test3/`):
+  - preset 1920x1080 → edits 1920/1080; editar a 1600x900 → preset
+    «Personalizada»;
+  - API `d3d11` + `gpu` → `LACGame.exe -force-d3d11 -force-gfx-without-build`;
+  - API `vulkan` + `auto` → `-force-vulkan -vulkan-disable-secondary-commandbuffers
+    -disable-vulkan-command-buffer-recycling`;
+  - volumen `0,75` → `0.75`, sensibilidad `1,5` → `1.5`, invertir Y y pantalla
+    completa se guardan;
+  - captura de teclas: `Z` en `moveForward`, `J` en `moveBack` y botón izquierdo
+    (`Mouse0`) en `melee`, con Esc cancelando una captura previa; «Restablecer
+    este control» devolvió `moveBack` a `S`; «Restablecer todos» (confirmación
+    Sí) devolvió las 21 acciones a sus valores por defecto sin tocar el resto de
+    ajustes (el intento con `renderer: swiftshader` sin `vk_swiftshader_icd.json`
+    en el sandbox mostró el error esperado y no lanzó el juego);
+  - «Salir» cerró `LAC.exe` sin crear `stub_launch.txt`; `-no-menu` y
+    `-force-vulkan` omitieron el menú y lanzaron el stub directamente.
+- Compilación individual con `-Wall -Wextra` sin warnings (corregido un
+  parámetro sin usar en `FocusControl`). Sin rebuild de Rust ni cambios en
+  `pc_input.cpp`, `GameAssembly.dll` o `UnityPlayer.dll`.
+
+### Pendiente / aviso honesto
+
+- **Prueba del usuario en `dist` pendiente**: el menú solo se probó en sandbox;
+  no se lanzó el juego real con él.
+- **Crash de Vulkan sin resolver**: a las 22:33:16 el usuario ejecutó el ZIP T22
+  desde `dist` (Vulkan + flags T21) y el juego **volvió a crashear** tras
+  `[PlayerControl] MehmarAktir Respawned.`; el log no contiene pila ni hay
+  diagnóstico definitivo. El menú T23 permite cambiar de API, pero en la Intel
+  HD 620 solo Vulkan abre el juego (GLES crashea en `igc64`; D3D11/D3D12/GL
+  Core no tienen shaders), así que el crash de Vulkan sigue abierto y debe
+  tratarse con logs/`Crash_*` nuevos.
+
+### Entrega T23
+
+- `dist/LosAngelesCrimes-PC/` limpio (sin `userdata/` ni logs) con el `LAC.exe`
+  nuevo (207.872 B, SHA1 `139b7c68bf0075accbb203835df6846f2c5b9f28`, igual en
+  `UnityRecomp/run/LAC/LAC.exe`) y `PCSettings.json` con
+  `"graphicsApi": "vulkan"` (SHA1 `22ca982dde4c9a16aadececd4b65b1ef0fa9d85e`).
+- `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.021.056 B, 689 archivos,
+  SHA1 `4c0076f6aeb2ae9ab6c9db25bfdc5f2be1074e64`, SHA256
+  `0c5cb2614c573307d2174c0a8b3a1b23b168a963b5bf8a89aa869310348cd169`;
+  `unzip -tq` sin errores (`logs/unzip_t23.log`, `logs/zip_t23_list.txt`), sin
+  `userdata/` ni `*.log`, `LAC.exe` dentro del ZIP con SHA1
+  `139b7c68bf0075accbb203835df6846f2c5b9f28`.

@@ -1,4 +1,8 @@
-// Lanzador mínimo de Los Angeles Crimes para Windows x64.
+// Lanzador de Los Angeles Crimes para Windows x64.
+// - Al abrirse sin flags de API ni -console/-no-menu/-direct muestra un menú
+//   gráfico (launcher_ui.c) para elegir API gráfica, resolución, pantalla
+//   completa, FPS, volumen, sensibilidad y controles; al pulsar "Jugar" guarda
+//   PCSettings.json y continúa con el lanzamiento normal.
 // - Lee "renderer" de PCSettings.json (junto a LAC.exe):
 //     "auto" (por defecto): añade SwiftShader como ICD adicional mediante
 //       VK_ADD_DRIVER_FILES; Unity usa la GPU Vulkan nativa si existe
@@ -7,9 +11,9 @@
 //     "gpu" (o "vulkan"): no añade SwiftShader; usa solo los ICD del sistema.
 //     "swiftshader" (o "cpu"): fuerza solo el ICD local vk_swiftshader_icd.json.
 // - Lee "graphicsApi" de PCSettings.json o la variable LAC_GRAPHICS_API:
-//     "gles" (por defecto): añade -force-gles (OpenGL ES 3 sobre WGL; única API
-//       alternativa con shaders GLES3Plus compilados en los datos del juego).
-//     "vulkan": añade -force-vulkan y los flags Vulkan seguros de T21.
+//     "vulkan" (por defecto, único que ha abierto el juego en la Intel HD 620):
+//       añade -force-vulkan y los flags Vulkan seguros de T21.
+//     "gles": añade -force-gles (OpenGL ES 3 sobre WGL; crashea en esta GPU).
 //     "d3d11"/"d3d12"/"glcore": experimental, añade -force-gfx-without-build
 //       (el build del juego no trae shaders para estas APIs).
 //     "auto": no fuerza API (manda boot.config; en la dist, Vulkan con T21).
@@ -26,6 +30,8 @@
 #include <wchar.h>
 #include <string.h>
 #include <stdarg.h>
+
+#include "launcher_ui.h"
 
 typedef enum { RENDER_AUTO, RENDER_GPU, RENDER_SWIFTSHADER } RendererMode;
 
@@ -187,10 +193,10 @@ static int TryParseGraphicsApi(const char *value, GraphicsApi *out)
     return 0;
 }
 
-// Por defecto este build pide GLES (sin Vulkan) si no hay configuración válida.
+// Por defecto este build pide Vulkan si no hay configuración válida.
 static GraphicsApi LoadGraphicsApi(const wchar_t *folder)
 {
-    GraphicsApi api = GFX_GLES;
+    GraphicsApi api = GFX_VULKAN;
     wchar_t env[64];
     DWORD len = GetEnvironmentVariableW(L"LAC_GRAPHICS_API", env,
                                         (DWORD)(sizeof(env) / sizeof(env[0])));
@@ -214,7 +220,7 @@ static GraphicsApi LoadGraphicsApi(const wchar_t *folder)
     Trim(value);
     if (TryParseGraphicsApi(value, &api))
         return api;
-    return GFX_GLES;
+    return GFX_VULKAN;
 }
 
 static const wchar_t *GraphicsApiName(GraphicsApi api)
@@ -228,7 +234,7 @@ static const wchar_t *GraphicsApiName(GraphicsApi api)
     case GFX_GLCORE: return L"OpenGL Core (experimental, sin shaders)";
     case GFX_AUTO: return L"auto (boot.config)";
     }
-    return L"OpenGL ES 3 (WGL)";
+    return L"Vulkan";
 }
 
 static const wchar_t *GraphicsApiArgs(GraphicsApi api)
@@ -242,7 +248,7 @@ static const wchar_t *GraphicsApiArgs(GraphicsApi api)
     case GFX_GLCORE: return L"-force-glcore -force-gfx-without-build";
     case GFX_AUTO: return L"";
     }
-    return L"-force-gles";
+    return L"-force-vulkan";
 }
 
 // Detecta si el usuario pasó ya un flag de API gráfica a LAC.exe para no
@@ -298,6 +304,46 @@ static int ScanUserGraphicsFlags(const wchar_t *args)
             return 2;
     }
     return 0;
+}
+
+// El menú gráfico se muestra al abrir LAC.exe normalmente. Se omite cuando
+// se pide modo consola/directo o cuando ya se pasa una API gráfica por argv
+// (pruebas y accesos directos existentes conservan el lanzamiento inmediato).
+static int ShouldShowMenu(const wchar_t *args)
+{
+    if (!args)
+        return 1;
+    if (ScanUserGraphicsFlags(args) != 0)
+        return 0;
+    const wchar_t *q = args;
+    while (*q)
+    {
+        while (*q == L' ' || *q == L'\t')
+            ++q;
+        if (!*q)
+            break;
+        const wchar_t *start = q;
+        BOOL inQuotes = FALSE;
+        while (*q)
+        {
+            if (*q == L'"')
+            {
+                inQuotes = !inQuotes;
+                ++q;
+            }
+            else if (!inQuotes && (*q == L' ' || *q == L'\t'))
+                break;
+            else
+                ++q;
+        }
+        size_t len = (size_t)(q - start);
+        if (TokenStartsWithCI(start, len, L"-console") ||
+            TokenStartsWithCI(start, len, L"-no-menu") ||
+            TokenStartsWithCI(start, len, L"-direct") ||
+            TokenStartsWithCI(start, len, L"-force-gfx-without-build"))
+            return 0;
+    }
+    return 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -808,7 +854,7 @@ static void MonitorGame(HANDLE process, DWORD pid, TailState *tails, int tailCou
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, int show)
 {
-    (void)instance; (void)previous; (void)commandLine; (void)show;
+    (void)previous; (void)commandLine; (void)show;
 
     wchar_t exe[32768];
     DWORD n = GetModuleFileNameW(NULL, exe, (DWORD)(sizeof(exe) / sizeof(exe[0])));
@@ -818,6 +864,26 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
     if (!slash)
         return 1;
     *slash = 0; // exe == carpeta del lanzador
+
+    // Conservar los argumentos originales (sin el nombre del ejecutable).
+    const wchar_t *raw = GetCommandLineW();
+    const wchar_t *p = raw;
+    if (*p == L'"')
+    {
+        ++p;
+        while (*p && *p != L'"') ++p;
+        if (*p == L'"') ++p;
+    }
+    else
+    {
+        while (*p && *p != L' ' && *p != L'\t') ++p;
+    }
+
+    if (ShouldShowMenu(p))
+    {
+        if (!LacShowLauncherMenu(instance, exe))
+            return 0;
+    }
 
     wchar_t icd[32768];
     if (swprintf(icd, sizeof(icd) / sizeof(icd[0]), L"%ls\\vk_swiftshader_icd.json", exe) < 0)
@@ -861,20 +927,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
         MessageBoxW(NULL, L"No se encuentra LACGame.exe junto a LAC.exe.", L"Los Angeles Crimes",
                     MB_OK | MB_ICONERROR);
         return 1;
-    }
-
-    // Conservar los argumentos originales (sin el nombre del ejecutable).
-    const wchar_t *raw = GetCommandLineW();
-    const wchar_t *p = raw;
-    if (*p == L'"')
-    {
-        ++p;
-        while (*p && *p != L'"') ++p;
-        if (*p == L'"') ++p;
-    }
-    else
-    {
-        while (*p && *p != L' ' && *p != L'\t') ++p;
     }
 
     BOOL consoleMode = FALSE;

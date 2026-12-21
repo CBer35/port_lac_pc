@@ -1121,7 +1121,7 @@ Notas de invocación:
      `LACGame_Data/boot.config`, actualizar driver Intel 31.0.101.2145+.
   Detalle en `docs/PATCHES.md` §31 y `docs/BITACORA.md` sesión 14.
 
-## 4o. Estado actual (sesión 15, 2026-12-20: renderizador alternativo sin Vulkan, T22)
+## 4o. Estado actual (sesión 15, 2026-12-20: selector de renderizador T22; GLES falla y vuelve Vulkan por defecto)
 
 - **Petición del usuario**: «Ponlo sin vulkan, con otro renderizador?». Se revisaron las API
   del `UnityPlayer.dll` 6000.3.18f1 y los 66 shaders del juego: todos tienen variantes
@@ -1183,3 +1183,97 @@ Notas de invocación:
      lanzamiento. Opcional con GLES: `"gameArgs": "-force-desktop-glcontext"` en
      `PCSettings.json`.
   Detalle en `docs/PATCHES.md` §32 y `docs/BITACORA.md` sesión 15.
+
+### Cierre T22 (22:23–22:45): prueba en vivo y vuelta a Vulkan
+
+- **Prueba en vivo** (autorizada por el usuario: «prueba únicamente que abra el juego»;
+  `dist/LosAngelesCrimes-PC/`):
+  - GLES (`-force-gles`, también `-force-gles20/30/31/32` y
+    `-force-desktop-glcontext`): crashea a los ~1,8–2,0 s en el compilador OpenGL del
+    driver Intel (`igc64`/`OpenCompiler9` tras `glDrawElements`; acceso `C0000005` en
+    `igc64+0x1314C21`, salida `0xC0000374`), sin `InitializeOrResetSwapChain`.
+  - D3D11 (`-force-d3d11 -force-gfx-without-build`): ventana viva pero sin shaders
+    (plataforma 4, pantalla magenta). D3D12: falla el dispositivo (`0x887e0003`) y cae
+    a Vulkan. GL Core: sin shaders (plataforma 15).
+  - `LAC.exe -force-vulkan` (Vulkan + flags T21): abre, splash y llega a partida
+    (`InitializeOrResetSwapChain 1280x720`, `ThreadLog initialized`, `NewTerrainRamps`,
+    `MehmarAktir Respawned.`), vivo >28 s; el usuario confirmó «Ya abre correctamente».
+- **Decisión final**: `"graphicsApi": "vulkan"` en los tres `PCSettings.json`
+  (`dist/LosAngelesCrimes-PC/`, `UnityRecomp/run/LAC/`, `UnityRecomp/profiles/lac/`);
+  se conserva el selector (`gles`/`vulkan`/`auto`/`d3d11`/`d3d12`/`glcore`) y el
+  `LAC.exe` T22 (174.592 B SHA1 `08710815af2b777b0a75159b98dd57ac40c89c13`).
+  `boot.config` sigue con `force-vulkan=1`. Sin cambios en Rust, `GameAssembly.dll`
+  ni `UnityPlayer.dll`.
+- **Entrega**: `dist/LosAngelesCrimes-PC/` limpio y `dist/LosAngelesCrimes-PC.zip`
+  regenerado con `graphicsApi: "vulkan"` y `unzip -tq` OK (tamaño/hashes en
+  `docs/BITACORA.md` sesión 15, cierre T22; logs `logs/zip_t22b.*`, `logs/unzip_t22b.*`).
+  El usuario ya no necesita hacer más pruebas para abrir el juego; Vulkan sigue siendo
+  el renderizador que funciona en la Intel HD 620. *(Nota posterior, 22:33: el
+  usuario probó el ZIP desde `dist` con Vulkan+flags T21 y el juego volvió a
+  crashear tras `[PlayerControl] MehmarAktir Respawned.`; ver §4p.)*
+
+## 4p. Estado actual (sesión 16, 2026-12-20: menú gráfico del lanzador T23; aviso de crash Vulkan)
+
+### Menú gráfico de `LAC.exe` (T23, implementado; prueba del usuario pendiente)
+
+- **Qué hace**: al abrir `LAC.exe` sin flags aparece «Los Angeles Crimes -
+  Configuración» (Win32 clásico, clase `LacLauncherMenu`, 620x636 de cliente)
+  antes de lanzar `LACGame.exe`. Ajustes: API gráfica (`Vulkan`, `GLES`,
+  `D3D11`, `D3D12`, `GL Core`, `Auto`), modo Vulkan (`auto`/`gpu`/
+  `swiftshader`), resolución (preajustes o ancho×alto 640–7680 × 360–4320),
+  pantalla completa, límite FPS, volumen (0.0–1.0), sensibilidad (0.05–10),
+  invertir Y y las 21 acciones con «Cambiar tecla...» / doble clic (captura
+  tecla o botones `Mouse0`–`Mouse4`; Esc cancela), «Restablecer este control»
+  y «Restablecer todos» (con confirmación, solo acciones); avisa de teclas
+  duplicadas. «Jugar» valida, guarda `PCSettings.json` de forma atómica
+  (`profile: "lac"` + `actions`) y lanza; «Salir» cierra sin lanzar.
+- **Omisión del menú**: `-console`, `-no-menu`, `-direct`,
+  `-force-gfx-without-build` o cualquier flag de API por argv
+  (`-force-vulkan`, `-force-gles*`, `-force-d3d11/12`, `-force-glcore`)
+  lanzan directamente como antes.
+- **Archivos**: `soporte_vulkan/launcher_ui.c/h`,
+  `soporte_vulkan/launcher_config.c/h` (nuevos), `launcher.c` y
+  `build_launcher.cmd` (actualizados). `LAC.exe` 207.872 B SHA1
+  `139b7c68bf0075accbb203835df6846f2c5b9f28`, copiado a
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Sin cambios en Rust,
+  `pc_input.cpp`, `GameAssembly.dll` ni `UnityPlayer.dll`.
+- **Verificado en sandbox** (`logs/config_test.exe`, `logs/ui_test*`): carga y
+  guardado JSON válido (`ALL OK`), captura del menú `logs/ui_test/menu.png`
+  (775x795), cambios de API/resolución/preset/volumen con coma/sensibilidad/
+  controles con stub `LACGame.exe` (`-force-d3d11 -force-gfx-without-build`,
+  `-force-vulkan` + flags T21), Esc y restablecer control/todos, «Salir» sin
+  lanzar, `-no-menu`/`-force-vulkan` directos; compilación `-Wall -Wextra` sin
+  warnings. No se lanzó el juego real con el menú.
+
+### Aviso: el crash de Vulkan sigue abierto
+
+- El cierre T22 (§4o) reflejaba que `LAC.exe -force-vulkan` llegó a partida y
+  el usuario confirmó «Ya abre correctamente». **Después, a las 22:33:16**, el
+  usuario ejecutó el ZIP T22 desde `dist` y el juego **volvió a crashear** tras
+  `[PlayerControl] MehmarAktir Respawned.`; el log no contiene pila y no hay
+  diagnóstico definitivo. En la Intel HD 620 solo Vulkan abre (GLES crashea en
+  `igc64` a los ~1,8–2,0 s; D3D11/D3D12/GL Core sin shaders), así que el menú
+  T23 no evita ese crash: solo permite cambiar de API y de ajustes.
+- **Para la próxima prueba del usuario**: abrir `LAC.exe` desde
+  `dist/LosAngelesCrimes-PC/`, elegir API `Vulkan (recomendado)` y pulsar
+  «Jugar»; si vuelve a crashear, enviar `Player.log`,
+  `unityrecomp_recomp.log`, `unityrecomp_stderr.log`, la carpeta `Crash_*`
+  nueva y la línea de lanzamiento (p. ej. `LAC.exe -console` o
+  `LAC.exe -no-menu ...`). Cerrar OBS/TikTok LIVE/RTSS y probar
+  `LAC.exe -console` para ver el estado del puerto.
+- Detalle técnico en `docs/PATCHES.md` §33, `docs/TODO_BUGS_2026-12-19.md`
+  (T23 + nota T21/T22) y `soporte_vulkan/README.md`.
+
+### Entrega T23
+
+- `dist/LosAngelesCrimes-PC/` limpiado (sin `userdata/` ni logs), con `LAC.exe`
+  final (207.872 B SHA1 `139b7c68bf0075accbb203835df6846f2c5b9f28`, igual en
+  `UnityRecomp/run/LAC/LAC.exe`) y `PCSettings.json` con
+  `"graphicsApi": "vulkan"` (SHA1 `22ca982dde4c9a16aadececd4b65b1ef0fa9d85e`).
+- `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.021.056 B, 689 archivos,
+  SHA1 `4c0076f6aeb2ae9ab6c9db25bfdc5f2be1074e64`, SHA256
+  `0c5cb2614c573307d2174c0a8b3a1b23b168a963b5bf8a89aa869310348cd169`;
+  `unzip -tq` sin errores (`logs/unzip_t23.log`, `logs/zip_t23_list.txt`); sin
+  `userdata/` ni `*.log`; `LAC.exe` dentro del ZIP con el mismo SHA1.
+- Repo `port_lac_pc_repo` sincronizado con `soporte_vulkan/`, `docs/` y
+  `README.md` actualizados; commit y push a `main`.
