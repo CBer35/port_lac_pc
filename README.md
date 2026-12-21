@@ -63,6 +63,25 @@ otra persona pueda continuar el trabajo.
   `68be337d3c8663d4fd1c069b32151e0ce3cda0f4`; **sin ZIP**. Regla del usuario:
   no lanzar el juego en pruebas propias; pedirle que pruebe y reporte. Detalle
   en `docs/PATCHES.md` §39 y `docs/AGENT_HANDOFF.md` §4v.
+- **T29 (2026-12-21, pendiente de prueba en vivo del usuario)**: clic izquierdo
+  sin apuntar con arma en mano y ratón bloqueado → apuntar y disparar al
+  instante en vez de recargar. Causa: `PlayerWeapon::Update` (`1695c2c`)
+  recarga con `GetButton("Q")` + no apuntar + `!InVehicleSeat()`, y el mapeo
+  de T28 hacía que `Q` respondiera al clic izquierdo a pie. En `pc_input.cpp`
+  el mapeo `Q`→clic queda restringido a `DrivingActive()` (vehículo) en stock
+  y `nativeInput`; `FireAimAssist()` hace que `PS4_L2` (apuntar) devuelva 1
+  con el fuego mantenido a pie dentro de `PlayerWeapon::Update` (apuntar+disparar
+  en el mismo frame), manteniendo el clic derecho manual y T28 en vehículo;
+  `PlayerWeaponInputInert()` deja inertes fuego/apuntado/melee con el ratón
+  desbloqueado (F3, teléfono, rueda de armas, editor, pausa/menús/pre-spawn y
+  override nativo) en stock y `nativeInput`. `GameAssembly.dll` SHA1
+  `845c18c809915f9c5a42a1e9a2fcc7304949971a`, PDB SHA1
+  `5aad8e64841ad41ed7f5699248c23592d937cb6f` en `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`; `PCSettings.json` SHA1
+  `68be337d3c8663d4fd1c069b32151e0ce3cda0f4`; **sin ZIP**. La partida abierta
+  del usuario usaba la DLL antigua; quedó `dist/LosAngelesCrimes-PC/GameAssembly.dll.old`
+  (borrar al cerrar esa partida) y hay que reiniciar el juego para cargar T29.
+  Detalle en `docs/PATCHES.md` §40 y `docs/AGENT_HANDOFF.md` §4w.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
   `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:

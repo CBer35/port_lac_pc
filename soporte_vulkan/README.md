@@ -410,3 +410,33 @@ vuelve a copiar el player desde la plantilla de Unity.
   desde el auto»). Instrucción vigente: no lanzar el juego en pruebas propias;
   pedir al usuario que pruebe y reporte. Detalle en `docs/PATCHES.md` §39 y
   `docs/AGENT_HANDOFF.md` §4v.
+
+## Entrada de juego: clic izquierdo sin apuntar (T29, 2026-12-21, pendiente de prueba)
+
+- **Problema**: a pie, con arma y ratón bloqueado, el clic izquierdo sin
+  apuntar recargaba en vez de disparar. `PlayerWeapon::Update` (`1695c2c`)
+  llama a `ReloadIt()` con `GetButton("Q")` + no apuntar + `!InVehicleSeat()`,
+  y el mapeo de T28 alimentaba `Q` con el clic izquierdo en todo ese método.
+- **Cambios (`pc_input.cpp`, stock y `nativeInput`)**: `GetButton("Q")` solo se
+  alimenta del clic izquierdo/melee dentro de `PlayerWeapon::Update` y con
+  `DrivingActive()` (vehículo); a pie `Q` sigue siendo la tecla física/melee.
+  `FireAimAssist()` hace que el eje de apuntado `PS4_L2` devuelva 1 mientras se
+  mantiene el fuego a pie dentro de `PlayerWeapon::Update`, de modo que el mismo
+  frame apunta y dispara; el clic derecho sigue apuntando manualmente y en
+  vehículo se conserva T28. `PlayerWeaponInputInert()` bloquea fuego/apuntado/
+  melee cuando el puntero está libre (F3, teléfono, rueda de armas, editor,
+  pausa/menús/pre-spawn u override nativo).
+- `dist/LosAngelesCrimes-PC/GameAssembly.dll` y `UnityRecomp/run/LAC/`
+  actualizados a SHA1 `845c18c809915f9c5a42a1e9a2fcc7304949971a` (PDB SHA1
+  `5aad8e64841ad41ed7f5699248c23592d937cb6f`; rebuild `logs/build_lac_t29.log`);
+  sin cambios en `LAC.exe`, `lac_windowing.dll`, `UnityPlayer.dll` ni
+  `PCSettings.json` (SHA1 `68be337d3c8663d4fd1c069b32151e0ce3cda0f4`). **Sin ZIP**.
+- La partida abierta del usuario seguía usando la DLL anterior; se copió la
+  nueva encima y quedó `dist/LosAngelesCrimes-PC/GameAssembly.dll.old` (DLL de
+  la sesión antigua; borrar cuando se cierre). Hay que cerrar la partida actual
+  y abrir `LAC.exe` de nuevo para cargar T29.
+- **Prueba pendiente del usuario**: a pie con arma y ratón bloqueado, clic
+  izquierdo sin apuntar → apuntar+disparar (no recargar); clic derecho →
+  apuntar; ratón desbloqueado (F3/teléfono/rueda/editor) → clic inerte;
+  vehículo → sigue disparando. Detalle en `docs/PATCHES.md` §40 y
+  `docs/AGENT_HANDOFF.md` §4w.
