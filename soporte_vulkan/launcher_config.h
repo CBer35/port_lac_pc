@@ -13,6 +13,7 @@ typedef struct
     char language[16];
     char renderer[32];
     char graphicsApi[32];
+    char quality[16];
     int width;
     int height;
     int fullscreen;

@@ -50,6 +50,7 @@ void LacConfigDefaults(LacConfig *cfg)
     CopyText(cfg->language, sizeof(cfg->language), "es");
     CopyText(cfg->renderer, sizeof(cfg->renderer), "auto");
     CopyText(cfg->graphicsApi, sizeof(cfg->graphicsApi), "gles");
+    CopyText(cfg->quality, sizeof(cfg->quality), "simple");
     cfg->width = 1280;
     cfg->height = 720;
     cfg->fullscreen = 0;
@@ -381,6 +382,17 @@ int LacConfigLoad(const wchar_t *path, LacConfig *cfg)
         CopyText(cfg->renderer, sizeof(cfg->renderer), text);
     if (FindKey(start, end, "graphicsApi", &vs, &ve) && ParseString(vs, ve, text, sizeof(text)))
         CopyText(cfg->graphicsApi, sizeof(cfg->graphicsApi), text);
+    if (FindKey(start, end, "quality", &vs, &ve) && ParseString(vs, ve, text, sizeof(text)))
+    {
+        if (_stricmp(text, "original") == 0)
+            CopyText(cfg->quality, sizeof(cfg->quality), "original");
+        else if (_stricmp(text, "fastest") == 0)
+            CopyText(cfg->quality, sizeof(cfg->quality), "fastest");
+        else if (_stricmp(text, "fast") == 0)
+            CopyText(cfg->quality, sizeof(cfg->quality), "fast");
+        else
+            CopyText(cfg->quality, sizeof(cfg->quality), "simple");
+    }
     if (FindKey(start, end, "resolution", &vs, &ve))
     {
         const char *ns, *ne;
@@ -523,6 +535,8 @@ int LacConfigSave(const wchar_t *path, const LacConfig *cfg)
     BufAppendJsonString(&b, cfg->renderer[0] ? cfg->renderer : "auto");
     BufAppend(&b, ",\n  \"graphicsApi\": ");
     BufAppendJsonString(&b, cfg->graphicsApi[0] ? cfg->graphicsApi : "gles");
+    BufAppend(&b, ",\n  \"quality\": ");
+    BufAppendJsonString(&b, cfg->quality[0] ? cfg->quality : "simple");
     BufAppendf(&b, ",\n  \"resolution\": {\n    \"width\": %d,\n    \"height\": %d\n  },\n",
                cfg->width, cfg->height);
     BufAppendf(&b, "  \"fullscreen\": %s,\n", cfg->fullscreen ? "true" : "false");

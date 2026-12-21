@@ -82,6 +82,24 @@ otra persona pueda continuar el trabajo.
   del usuario usaba la DLL antigua; quedó `dist/LosAngelesCrimes-PC/GameAssembly.dll.old`
   (borrar al cerrar esa partida) y hay que reiniciar el juego para cargar T29.
   Detalle en `docs/PATCHES.md` §40 y `docs/AGENT_HANDOFF.md` §4w.
+- **T30 (2026-12-21, pendiente de prueba en vivo del usuario)**: optimización de
+  rendimiento GLES 3.0 (Mesa/D3D12, Intel HD 620) para rampas/ciudad/LAN con
+  1000–3000 objetos. En `pc_input.cpp`, calidad efectiva `QualitySettings`
+  configurable con `"quality"` en `PCSettings.json` (`simple` nivel 2 defecto /
+  `fast` nivel 1 / `fastest` nivel 0 sin sombras + texturas 1/2 +
+  `skinWeights=1` / `original` sin override), interceptores `QsSet*` en
+  `pc::Icall` (`SetQualityLevel`, `shadowDistance`, `pixelLightCount`,
+  `lodBias`, `shadows`, `shadowResolution`, `antiAliasing`,
+  `anisotropicFiltering`, `globalTextureMipmapLimit`, `skinWeights`) con tipos
+  ABI exactos y parseo JSON seguro, más `g_methodFrames` en pila fija (256
+  frames). En el lanzador (`soporte_vulkan/launcher_config.h/c`,
+  `launcher_ui.c`), selector **Calidad gráfica** multiidioma (`es`/`en`/`pt`).
+  `GameAssembly.dll` SHA1 `1a035bc9c1ee1f8d9be95b087f6bc3c547718eeb`, PDB SHA1
+  `7b836abfc6cfeb81f2807b685fbf9d112228a629`, `LAC.exe` SHA1
+  `9c78725f54797f4065ed91bc1199562b77281412` en `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`; `PCSettings.json` con `"quality": "simple"` (SHA1
+  `ab0c48fb60e2cd79a7d461ed3a5f5796db60c6d1`); **sin ZIP**. Detalle en
+  `docs/PATCHES.md` §41 y `docs/AGENT_HANDOFF.md` §4x.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
   `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:

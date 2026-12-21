@@ -440,3 +440,37 @@ vuelve a copiar el player desde la plantilla de Unity.
   apuntar; ratón desbloqueado (F3/teléfono/rueda/editor) → clic inerte;
   vehículo → sigue disparando. Detalle en `docs/PATCHES.md` §40 y
   `docs/AGENT_HANDOFF.md` §4w.
+
+## Calidad gráfica y optimización GLES 3.0 (T30, 2026-12-21, pendiente de prueba)
+
+- **Selector en el menú** (`IDC_QUALITY`, multiidioma `es`/`en`/`pt`): guarda
+  `"quality"` en `PCSettings.json` (si falta, usa `"simple"`):
+  - `Simple (recomendada — equilibrada)` (`"simple"`, nivel Unity 2): 1 luz por
+    píxel, sombras duras bajas, 1 cascada, `shadowDistance<=20`, sin reflection
+    probes ni soft vegetation, `lodBias<=0.7`.
+  - `Rápida (más FPS, luces simples)` (`"fast"`, nivel Unity 1): 0 luces por
+    píxel, sombras duras bajas, `shadowDistance<=20`, `lodBias<=0.4`.
+  - `Mínima (máx. FPS, sin sombras)` (`"fastest"`, nivel Unity 0): 0 luces por
+    píxel, **sin sombras**, `shadowDistance<=15`, `lodBias<=0.3`, texturas a
+    media resolución (`globalTextureMipmapLimit>=1`), `skinWeights<=1`.
+  - `Original del juego (Good — más pesada)` (`"original"`): desactiva los
+    topes (nivel 3 del juego: 3 luces por píxel, 2 cascadas, distancia 70,
+    reflection probes y `lodBias=2.0`).
+- **Implementación**: `pc_input.cpp` aplica `QualityApply()` e intercepta los
+  setters `QualitySettings` que el juego reaplica (`SetQualityLevel`,
+  `shadowDistance`, `pixelLightCount`, `lodBias`, `shadows`, `shadowResolution`,
+  `antiAliasing`, `anisotropicFiltering`, `globalTextureMipmapLimit` y
+  `skinWeights`), manteniendo `vSyncCount=0` y `targetFrameRate`; `g_methodFrames`
+  pasa a pila fija de 256 frames. `boot.config` y Mesa threading sin cambios.
+- **Binarios desplegados** (`dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`):
+  - `LAC.exe`: `230.400 B`, SHA1 `9c78725f54797f4065ed91bc1199562b77281412`
+    (`-Wall -Wextra` sin warnings; `test_cfg.exe` OK).
+  - `GameAssembly.dll`: `164.857.856 B`, SHA1 `1a035bc9c1ee1f8d9be95b087f6bc3c547718eeb`
+    (PDB SHA1 `7b836abfc6cfeb81f2807b685fbf9d112228a629`; build completo
+    `logs/build_lac_t30.log` con `glue: 35/35`).
+  - `dist/LosAngelesCrimes-PC/PCSettings.json`: `"quality": "simple"` (SHA1
+    `ab0c48fb60e2cd79a7d461ed3a5f5796db60c6d1`). **Sin ZIP**.
+- **Prueba pendiente del usuario**: cerrar la partida antigua, abrir `LAC.exe`,
+  probar `Simple`, `Rápida` y `Mínima` en rampas, ciudad y mundo LAN con
+  1000/3000 objetos (y T29). Detalle en `docs/PATCHES.md` §41 y
+  `docs/AGENT_HANDOFF.md` §4x.

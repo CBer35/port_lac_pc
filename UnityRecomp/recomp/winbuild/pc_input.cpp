@@ -62,6 +62,9 @@ namespace recomp::pc
             bool nativeInput = false;
             bool invertY = false;
             float mouseSensitivity = 1.0f;
+            // T30: nivel de calidad efectivo (-1 = original del juego,
+            // 0 Fastest, 1 Fast, 2 Simple). Lo aplica QualityApply().
+            int quality = 2;
             LacKeys actions{{
                 { 'W' },                      // MoveForward
                 { 'S' },                      // MoveBack
@@ -220,15 +223,43 @@ namespace recomp::pc
                         if (!bindings.empty())
                             cfg.actions[i] = std::move(bindings);
                     }
+                    // T30: "quality": "simple" (defecto si falta), "fast",
+                    // "fastest" u "original" (no tocar la calidad del juego).
+                    std::string quality = "simple";
+                    if (json.HasKey(L"quality"))
+                    {
+                        const auto val = json.GetNamedValue(L"quality");
+                        if (val.ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+                            quality = winrt::to_string(val.GetString());
+                        else
+                            Log("PC input LAC: non-string 'quality' in PCSettings.json; using simple");
+                    }
+                    for (char& ch : quality)
+                        if (ch >= 'A' && ch <= 'Z')
+                            ch = char(ch - 'A' + 'a');
+                    if (quality == "original")
+                        cfg.quality = -1;
+                    else if (quality == "fastest")
+                        cfg.quality = 0;
+                    else if (quality == "fast")
+                        cfg.quality = 1;
+                    else if (quality == "simple" || quality == "auto" || quality.empty())
+                        cfg.quality = 2;
+                    else
+                    {
+                        cfg.quality = 2;
+                        Log("PC input LAC: unknown quality '%s' in PCSettings.json; using simple",
+                            quality.c_str());
+                    }
                 }
             }
             catch (const winrt::hresult_error& error)
             {
                 Log("PC input: could not read PCSettings.json (0x%08x)", unsigned(error.code().value));
             }
-            Log("PC input: config loaded (lac=%d nativeInput=%d %dx%d fullscreen=%d fps=%d)",
+            Log("PC input: config loaded (lac=%d nativeInput=%d %dx%d fullscreen=%d fps=%d quality=%d)",
                 cfg.lac ? 1 : 0, cfg.nativeInput ? 1 : 0, cfg.width, cfg.height,
-                cfg.fullScreen ? 1 : 0, cfg.fps);
+                cfg.fullScreen ? 1 : 0, cfg.fps, cfg.quality);
             return cfg;
         }
 
@@ -508,6 +539,8 @@ namespace recomp::pc
             Log("PC input: fullscreen %s", borderless ? "on" : "off");
         }
 
+        namespace lac { void QualityApply(); }
+
         void ApplySettings(const Settings& cfg)
         {
             if (applied || !window)
@@ -541,6 +574,8 @@ namespace recomp::pc
                     if (cfg.fullScreen) ToggleFullscreen();
                 }
             }
+            if (cfg.lac)
+                lac::QualityApply();
             auto frameRate = Resolve<void (*)(int)>("UnityEngine.Application::set_targetFrameRate(System.Int32)");
             auto sync = Resolve<void (*)(int)>("UnityEngine.QualitySettings::set_vSyncCount(System.Int32)");
             auto volume = Resolve<void (*)(float)>("UnityEngine.AudioListener::set_volume(System.Single)");
@@ -580,7 +615,217 @@ namespace recomp::pc
             bool InGameplay();
             bool PhoneOpen();
             bool StockCursorFree();
+            bool GameplayActive();
+            bool PlayerWeaponInputInert();
             bool InKillFeedUpdate();
+
+            // ---- T30: calidad efectiva de UnityEngine.QualitySettings ----
+            // PCSettings.json "quality" fuerza por icall un nivel de calidad
+            // de los que ya trae el juego en globalgamemanagers: "simple"
+            // (nivel 2, por defecto), "fast" (1), "fastest" (0) u "original"
+            // (-1, no se toca nada). Ademas de SetQualityLevel se topan los
+            // setters que los scripts del juego reaplican despues
+            // (SettingsControl, GtaMenuControl, PlayerKillFeed,
+            // DayCycleLightsManager, AdaptiveLOD...).
+            struct QualityLimits
+            {
+                int32_t level;
+                int32_t pixelLight;
+                int32_t shadows;
+                int32_t shadowResolution;
+                float shadowDistance;
+                float lodBias;
+                int32_t mipmapLimit;
+                int32_t skinWeights;
+            };
+            constexpr QualityLimits kQualityLimits[] = {
+                {0, 0, 0, 0, 15.0f, 0.3f, 1, 1},  // Fastest (sin sombras, texturas 1/2, 1 hueso)
+                {1, 0, 1, 0, 20.0f, 0.4f, 0, 2},  // Fast (0 pixel lights, sombras duras)
+                {2, 1, 1, 0, 20.0f, 0.7f, 0, 2},  // Simple (1 pixel light, 1 cascada, dist 20)
+            };
+            const QualityLimits* ActiveQualityLimits()
+            {
+                const auto& cfg = Config();
+                if (!cfg.lac || cfg.quality < 0 || cfg.quality > 2)
+                    return nullptr;
+                return &kQualityLimits[cfg.quality];
+            }
+            void ApplyFrameSettings()
+            {
+                const auto& cfg = Config();
+                static auto sync = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_vSyncCount(System.Int32)");
+                static auto frameRate = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.Application::set_targetFrameRate(System.Int32)");
+                if (sync)
+                    sync(0);
+                if (frameRate)
+                    frameRate(cfg.fps ? cfg.fps : -1);
+            }
+            void QualityApply()
+            {
+                const auto& cfg = Config();
+                if (!cfg.lac)
+                    return;
+                const QualityLimits* lim = ActiveQualityLimits();
+                if (!lim)
+                {
+                    Log("PC input LAC: quality override off (original)");
+                    return;
+                }
+                auto setLevel = Resolve<void (*)(int32_t, bool)>(
+                    "UnityEngine.QualitySettings::SetQualityLevel(System.Int32,System.Boolean)");
+                const bool levelApplied = setLevel != nullptr;
+                if (setLevel)
+                    setLevel(lim->level, true);
+                // Topes por si SetQualityLevel falta o algun ajuste del preset
+                // lo reescribe el propio motor/scripts.
+                auto setPixels = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_pixelLightCount(System.Int32)");
+                auto setShadows = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_shadows(UnityEngine.ShadowQuality)");
+                auto setShadowRes = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_shadowResolution(UnityEngine.ShadowResolution)");
+                auto setShadowDist = Resolve<void (*)(float)>(
+                    "UnityEngine.QualitySettings::set_shadowDistance(System.Single)");
+                auto setLod = Resolve<void (*)(float)>(
+                    "UnityEngine.QualitySettings::set_lodBias(System.Single)");
+                auto setAa = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_antiAliasing(System.Int32)");
+                auto setAniso = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_anisotropicFiltering(UnityEngine.AnisotropicFiltering)");
+                auto setMipmap = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_globalTextureMipmapLimit(System.Int32)");
+                auto setSkin = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_skinWeights(UnityEngine.SkinWeights)");
+                if (setPixels) setPixels(lim->pixelLight);
+                if (setShadows) setShadows(lim->shadows);
+                if (setShadowRes) setShadowRes(lim->shadowResolution);
+                if (setShadowDist) setShadowDist(lim->shadowDistance);
+                if (setLod) setLod(lim->lodBias);
+                if (setAa) setAa(0);
+                if (setAniso) setAniso(0);
+                if (setMipmap) setMipmap(lim->mipmapLimit);
+                if (setSkin) setSkin(lim->skinWeights);
+                ApplyFrameSettings();
+                Log("PC input LAC: quality mode %d -> level %d (%s), pixelLightCount<=%d, shadows<=%d, "
+                    "shadowDistance<=%.0f, lodBias<=%.2f, mipmapLimit>=%d, skinWeights<=%d",
+                    cfg.quality, lim->level, levelApplied ? "applied" : "SetQualityLevel missing",
+                    lim->pixelLight, lim->shadows, lim->shadowDistance, lim->lodBias,
+                    lim->mipmapLimit, lim->skinWeights);
+            }
+            void QsSetQualityLevel(int32_t index, bool applyExpensive)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t, bool)>(
+                    "UnityEngine.QualitySettings::SetQualityLevel(System.Int32,System.Boolean)");
+                if (!orig)
+                    return;
+                if (lim && (index < 0 || index > lim->level))
+                    index = lim->level;
+                orig(index, applyExpensive);
+                if (lim)
+                    ApplyFrameSettings();
+            }
+            void QsSetShadowDistance(float value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(float)>(
+                    "UnityEngine.QualitySettings::set_shadowDistance(System.Single)");
+                if (!orig)
+                    return;
+                if (lim && value > lim->shadowDistance)
+                    value = lim->shadowDistance;
+                orig(value);
+            }
+            void QsSetPixelLightCount(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_pixelLightCount(System.Int32)");
+                if (!orig)
+                    return;
+                if (lim && value > lim->pixelLight)
+                    value = lim->pixelLight;
+                orig(value);
+            }
+            void QsSetLodBias(float value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(float)>(
+                    "UnityEngine.QualitySettings::set_lodBias(System.Single)");
+                if (!orig)
+                    return;
+                if (lim && value > lim->lodBias)
+                    value = lim->lodBias;
+                orig(value);
+            }
+            void QsSetShadows(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_shadows(UnityEngine.ShadowQuality)");
+                if (!orig)
+                    return;
+                if (lim && value > lim->shadows)
+                    value = lim->shadows;
+                orig(value);
+            }
+            void QsSetShadowResolution(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_shadowResolution(UnityEngine.ShadowResolution)");
+                if (!orig)
+                    return;
+                if (lim && value > lim->shadowResolution)
+                    value = lim->shadowResolution;
+                orig(value);
+            }
+            void QsSetAntiAliasing(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_antiAliasing(System.Int32)");
+                if (!orig)
+                    return;
+                if (lim)
+                    value = 0;
+                orig(value);
+            }
+            void QsSetAnisotropicFiltering(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_anisotropicFiltering(UnityEngine.AnisotropicFiltering)");
+                if (!orig)
+                    return;
+                if (lim)
+                    value = 0;
+                orig(value);
+            }
+            void QsSetGlobalTextureMipmapLimit(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_globalTextureMipmapLimit(System.Int32)");
+                if (!orig)
+                    return;
+                if (lim && value < lim->mipmapLimit)
+                    value = lim->mipmapLimit;
+                orig(value);
+            }
+            void QsSetSkinWeights(int32_t value)
+            {
+                const QualityLimits* lim = ActiveQualityLimits();
+                static auto orig = Resolve<void (*)(int32_t)>(
+                    "UnityEngine.QualitySettings::set_skinWeights(UnityEngine.SkinWeights)");
+                if (!orig)
+                    return;
+                if (lim && value > lim->skinWeights)
+                    value = lim->skinWeights;
+                orig(value);
+            }
 
             constexpr int kSpanCap = 512;
             constexpr int kPoolSlots = 128;
@@ -839,30 +1084,67 @@ namespace recomp::pc
                 const char* klass;
                 const char* method;
             };
-            thread_local std::vector<MethodFrame> g_methodFrames;
+            // T30: pila fija por hilo en vez de std::vector (evita reservas y
+            // realocaciones en cada il2cpp_runtime_invoke; el anidamiento de
+            // invocaciones gestionadas es pequeno). Si se llena, los pushes
+            // sobrantes se cuentan para que los pops sigan emparejados.
+            constexpr size_t kMethodFrameCap = 256;
+            struct MethodFrames
+            {
+                MethodFrame frames[kMethodFrameCap];
+                size_t count = 0;
+                size_t dropped = 0;
+            };
+            thread_local MethodFrames g_methodFrames;
 
             void PushCurrentMethod(const MethodInfo* method)
             {
-                MethodFrame frame{nullptr, nullptr};
+                if (g_methodFrames.count >= kMethodFrameCap)
+                {
+                    ++g_methodFrames.dropped;
+                    return;
+                }
+                MethodFrame& frame = g_methodFrames.frames[g_methodFrames.count++];
+                frame.klass = nullptr;
+                frame.method = nullptr;
                 if (method)
                 {
                     frame.klass = method->klass ? method->klass->name : nullptr;
                     frame.method = method->name;
                 }
-                g_methodFrames.push_back(frame);
             }
             void PopCurrentMethod()
             {
-                if (!g_methodFrames.empty())
-                    g_methodFrames.pop_back();
+                if (g_methodFrames.dropped)
+                    --g_methodFrames.dropped;
+                else if (g_methodFrames.count)
+                    --g_methodFrames.count;
+            }
+            const MethodFrame& CurrentMethodFrame()
+            {
+                return g_methodFrames.frames[g_methodFrames.count - 1];
             }
             bool InMethod(const char* klass, const char* name)
             {
-                if (g_methodFrames.empty())
+                if (!g_methodFrames.count)
                     return false;
-                const MethodFrame& frame = g_methodFrames.back();
+                const MethodFrame& frame = CurrentMethodFrame();
                 return frame.klass && frame.method && std::strcmp(frame.klass, klass) == 0 &&
                     std::strcmp(frame.method, name) == 0;
+            }
+            // True while the engine-invoked PlayerWeapon.Update runs. That
+            // method reads PS4_R2/PS4_L2 through CnInputManager and performs
+            // the game's real fire/aim logic for the selected weapon slot
+            // (on foot and in a normal vehicle seat). CarControl and the other
+            // vehicle controllers read the same trigger axes for throttle, so
+            // the PC overrides must only restore the axes for this caller.
+            bool InPlayerWeaponUpdate()
+            {
+                if (!g_methodFrames.count)
+                    return false;
+                const MethodFrame& frame = CurrentMethodFrame();
+                return frame.klass && frame.method && std::strcmp(frame.klass, "PlayerWeapon") == 0 &&
+                    std::strcmp(frame.method, "Update") == 0;
             }
 
             // UnityEngine.Application.get_persistentDataPath's icall is the
@@ -906,6 +1188,19 @@ namespace recomp::pc
                 if (!st.driving || st.frame < 0)
                     return false;
                 return st.frame - st.lastDriveUpdateFrame <= 30;
+            }
+
+            // T29: on foot, holding the fire click while not aiming raises the
+            // weapon and fires in the same PlayerWeapon.Update (the axis for
+            // PS4_L2 is synthesized from the fire action). Only while the
+            // mouse is captured in gameplay: unlocked pointers (F3, phone,
+            // maps/editor, weapon wheel) must stay inert for the weapon.
+            // Vehicle seats keep their own aim path (T28).
+            bool FireAimAssist()
+            {
+                if (!InPlayerWeaponUpdate() || DrivingActive())
+                    return false;
+                return !PlayerWeaponInputInert();
             }
 
             bool IsReadable(const void* ptr, size_t bytes);
@@ -1117,7 +1412,7 @@ namespace recomp::pc
                         action = ActionForVk(vk);
                     if (action >= 0)
                     {
-                        if (StockCursorFree() &&
+                        if (PlayerWeaponInputInert() &&
                             (action == LFire || action == LAim || action == LMelee))
                             return false;
                         return ActionState(action, mode);
@@ -1219,7 +1514,7 @@ namespace recomp::pc
                     // controls also read) drive the vehicle. With the phone
                     // open the mouse clicks belong to the phone UI, not to
                     // firing/punching.
-                    if (DrivingActive() || PhoneOpen() || StockCursorFree())
+                    if ((DrivingActive() && !InPlayerWeaponUpdate()) || PlayerWeaponInputInert())
                         result = 0.0f;
                     else
                         result = st.actionHeld[LFire] ? 1.0f : 0.0f;
@@ -1227,10 +1522,16 @@ namespace recomp::pc
                 }
                 if (low == "ps4_l2" || low == "fire2")
                 {
-                    if (DrivingActive() || PhoneOpen() || StockCursorFree())
+                    if ((DrivingActive() && !InPlayerWeaponUpdate()) || PlayerWeaponInputInert())
                         result = 0.0f;
                     else
-                        result = st.actionHeld[LAim] ? 1.0f : 0.0f;
+                    {
+                        bool aim = st.actionHeld[LAim];
+                        // T29: firing without aiming also aims instantly.
+                        if (!aim && FireAimAssist())
+                            aim = st.actionHeld[LFire];
+                        result = aim ? 1.0f : 0.0f;
+                    }
                     return true;
                 }
                 if (low == "ps4_r1")
@@ -1265,11 +1566,20 @@ namespace recomp::pc
                     if (low == "s")
                         return HeliDescendState(mode);
                 }
-                if ((PhoneOpen() || StockCursorFree()) &&
+                if (PlayerWeaponInputInert() &&
                     (action == LFire || action == LAim || action == LMelee))
                     return false;
-                if (DrivingActive() && (low == "ps4_r2" || low == "ps4_l2"))
+                if (DrivingActive() && !InPlayerWeaponUpdate() &&
+                    (low == "ps4_r2" || low == "ps4_l2"))
                     return false;
+                // The Android branch fires the passenger seat gun with
+                // GetButton("Q") inside PlayerWeapon::Update (the touch HUD
+                // button). Only in a vehicle seat let the fire click (and
+                // physical Q/melee) answer it. On foot Q keeps its normal
+                // melee/reload behaviour: mapping the left click to Q there
+                // made PlayerWeapon::ReloadIt run when not aiming (T29).
+                if (InPlayerWeaponUpdate() && low == "q" && DrivingActive())
+                    return ActionState(LFire, mode) || ActionState(LMelee, mode);
                 // The Android build opens the weapon wheel with a toggle driven
                 // by GetButtonDown("Tab"). Feed it the release edge as a second
                 // "down" so holding Tab keeps it open and releasing closes it
@@ -1918,15 +2228,25 @@ namespace recomp::pc
                 }
                 if (low == "ps4_r2" || low == "vehicleweapon")
                 {
-                    if (DrivingActive())
+                    if (DrivingActive() && !InPlayerWeaponUpdate())
                         return false; // keep the game's own vehicle-trigger path
+                    if (PlayerWeaponInputInert())
+                    {
+                        result = false;
+                        return true;
+                    }
                     result = NativeAliasMouseButton(mode, 0); // left click: fire/melee
                     return true;
                 }
                 if (low == "ps4_l2")
                 {
-                    if (DrivingActive())
+                    if (DrivingActive() && !InPlayerWeaponUpdate())
                         return false;
+                    if (PlayerWeaponInputInert())
+                    {
+                        result = false;
+                        return true;
+                    }
                     result = NativeAliasMouseButton(mode, 1); // right click: aim
                     return true;
                 }
@@ -1977,6 +2297,15 @@ namespace recomp::pc
                     result = PhysicalKey(mode, 306); // LeftCtrl
                     return true;
                 }
+                // Passenger seat gun: PlayerWeapon::Update queries "Q" (the
+                // Android touch fire button). Inside that method, while in a
+                // vehicle seat, let the left click drive the real fire logic.
+                // On foot the click must stay fire-only (T29).
+                if (InPlayerWeaponUpdate() && low == "q" && DrivingActive())
+                {
+                    result = NativeAliasMouseButton(mode, 0) || PhysicalKey(mode, 'q');
+                    return true;
+                }
                 if (low.size() == 1)
                 {
                     const char ch = low[0];
@@ -1997,8 +2326,15 @@ namespace recomp::pc
                 const bool alias = NativeMouseAlias(low, mouseIndex);
                 if (NativeInputOverrideActive() && (IsMouseAxisName(low) || alias))
                     return 0.0f;
-                if (alias && !DrivingActive())
-                    return NativeAliasMouseButton(0, mouseIndex) ? 1.0f : 0.0f;
+                if (alias && !PlayerWeaponInputInert() && (!DrivingActive() || InPlayerWeaponUpdate()))
+                {
+                    bool pressed = NativeAliasMouseButton(0, mouseIndex);
+                    // T29: on foot, the fire click also provides aim for that
+                    // PlayerWeapon.Update (aim + shoot in the same frame).
+                    if (!pressed && mouseIndex == 1 && FireAimAssist())
+                        pressed = NativeAliasMouseButton(0, 0);
+                    return pressed ? 1.0f : 0.0f;
+                }
                 float mapped = 0.0f;
                 if (NativeMappedAxis(low, mapped))
                     return mapped;
@@ -2017,8 +2353,15 @@ namespace recomp::pc
                 const bool alias = NativeMouseAlias(low, mouseIndex);
                 if (NativeInputOverrideActive() && (IsMouseAxisName(low) || alias))
                     return 0.0f;
-                if (alias && !DrivingActive())
-                    return NativeAliasMouseButton(0, mouseIndex) ? 1.0f : 0.0f;
+                if (alias && !PlayerWeaponInputInert() && (!DrivingActive() || InPlayerWeaponUpdate()))
+                {
+                    bool pressed = NativeAliasMouseButton(0, mouseIndex);
+                    // T29: on foot, the fire click also provides aim for that
+                    // PlayerWeapon.Update (aim + shoot in the same frame).
+                    if (!pressed && mouseIndex == 1 && FireAimAssist())
+                        pressed = NativeAliasMouseButton(0, 0);
+                    return pressed ? 1.0f : 0.0f;
+                }
                 float mapped = 0.0f;
                 if (NativeMappedAxis(low, mapped))
                     return mapped;
@@ -2040,7 +2383,7 @@ namespace recomp::pc
                 bool mapped = false;
                 if (NativeMappedButton(low, Mode, mapped))
                     return mapped ? 1 : 0;
-                if (alias && !DrivingActive())
+                if (alias && !PlayerWeaponInputInert() && (!DrivingActive() || InPlayerWeaponUpdate()))
                     return NativeAliasMouseButton(Mode, mouseIndex) ? 1 : 0;
                 NativeButtonFn fn = g_nativeButtonInjected[Mode];
                 return fn ? fn(span) : 0;
@@ -2059,7 +2402,7 @@ namespace recomp::pc
                 bool mapped = false;
                 if (NativeMappedButton(low, Mode, mapped))
                     return mapped ? 1 : 0;
-                if (alias && !DrivingActive())
+                if (alias && !PlayerWeaponInputInert() && (!DrivingActive() || InPlayerWeaponUpdate()))
                     return NativeAliasMouseButton(Mode, mouseIndex) ? 1 : 0;
                 NativeButtonUnmanagedFn fn = g_nativeButtonUnmanaged[Mode];
                 return fn ? fn(data, len) : 0;
@@ -2248,6 +2591,22 @@ namespace recomp::pc
                 if (st.nativeWheelHeld)
                     return false;
                 return true;
+            }
+
+            // T29: the left/right mouse buttons drive PlayerWeapon's fire/aim
+            // only while the game has the pointer captured in gameplay. With
+            // the cursor unlocked (F3, phone, weapon wheel, map editor, menus
+            // or before spawning) those clicks must stay inert.
+            bool PlayerWeaponInputInert()
+            {
+                const auto& st = State();
+                if (InEditor() || PhoneOpen() || StockCursorFree())
+                    return true;
+                if (st.actionHeld[LWeaponWheel] || st.nativeWheelHeld)
+                    return true;
+                if (Config().nativeInput)
+                    return st.nativeOverrideActive || st.nativeCursorFree || !InGameplay();
+                return !GameplayActive();
             }
 
             // Lightweight once-per-frame hook for nativeInput mode: keeps the
@@ -3676,11 +4035,13 @@ namespace recomp::pc
             return;
         if (cfg.lac)
         {
+            // Track the managed method around the call (paired with
+            // AfterUpdate) so wrappers can scope per-method fixes. This is
+            // needed by both profiles: stock uses InPlayerWeaponUpdate() to
+            // let fire/aim through during a vehicle and for the seat gun.
+            lac::PushCurrentMethod(method);
             if (cfg.nativeInput)
             {
-                // Track the managed method around the call (paired with
-                // AfterUpdate) so wrappers can scope per-method fixes.
-                lac::PushCurrentMethod(method);
                 // il2cpp_runtime_invoke is also used during engine startup
                 // (before UnityPlayer's Time/native input state exists), so
                 // only tick from per-frame Update methods, as the custom
@@ -3731,9 +4092,8 @@ namespace recomp::pc
     {
         if (Config().enabled && Config().lac)
         {
-            if (Config().nativeInput)
-                lac::PopCurrentMethod();
-            else
+            lac::PopCurrentMethod();
+            if (!Config().nativeInput)
                 lac::KillFeedUpdateFlag() = false;
         }
     }
@@ -3814,6 +4174,26 @@ namespace recomp::pc
                 for (const auto& entry : inputEntries)
                     if (std::strcmp(name, entry.name) == 0)
                         return entry.fn;
+            // T30: con calidad forzada se topan los setters de
+            // QualitySettings que el juego reaplica tras el arranque.
+            if (ActiveQualityLimits())
+            {
+                static const Entry qualityEntries[] = {
+                    {"UnityEngine.QualitySettings::SetQualityLevel(System.Int32,System.Boolean)", reinterpret_cast<void*>(&QsSetQualityLevel)},
+                    {"UnityEngine.QualitySettings::set_shadowDistance(System.Single)", reinterpret_cast<void*>(&QsSetShadowDistance)},
+                    {"UnityEngine.QualitySettings::set_pixelLightCount(System.Int32)", reinterpret_cast<void*>(&QsSetPixelLightCount)},
+                    {"UnityEngine.QualitySettings::set_lodBias(System.Single)", reinterpret_cast<void*>(&QsSetLodBias)},
+                    {"UnityEngine.QualitySettings::set_shadows(UnityEngine.ShadowQuality)", reinterpret_cast<void*>(&QsSetShadows)},
+                    {"UnityEngine.QualitySettings::set_shadowResolution(UnityEngine.ShadowResolution)", reinterpret_cast<void*>(&QsSetShadowResolution)},
+                    {"UnityEngine.QualitySettings::set_antiAliasing(System.Int32)", reinterpret_cast<void*>(&QsSetAntiAliasing)},
+                    {"UnityEngine.QualitySettings::set_anisotropicFiltering(UnityEngine.AnisotropicFiltering)", reinterpret_cast<void*>(&QsSetAnisotropicFiltering)},
+                    {"UnityEngine.QualitySettings::set_globalTextureMipmapLimit(System.Int32)", reinterpret_cast<void*>(&QsSetGlobalTextureMipmapLimit)},
+                    {"UnityEngine.QualitySettings::set_skinWeights(UnityEngine.SkinWeights)", reinterpret_cast<void*>(&QsSetSkinWeights)},
+                };
+                for (const auto& entry : qualityEntries)
+                    if (std::strcmp(name, entry.name) == 0)
+                        return entry.fn;
+            }
             return PreferenceIcall(name);
         }
         if (std::strcmp(name, "UnityEngine.Input::get_acceleration_Injected(UnityEngine.Vector3&)") == 0)

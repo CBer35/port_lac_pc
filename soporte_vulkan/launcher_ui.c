@@ -24,9 +24,10 @@
 #define IDC_INVERT 112
 #define IDC_VOLUME 113
 #define IDC_LANGUAGE 114
+#define IDC_QUALITY 115
 
 #define CLIENT_W 620
-#define CLIENT_H 676
+#define CLIENT_H 708
 
 typedef enum { LANG_ES = 0, LANG_EN = 1, LANG_PT = 2, LANG_COUNT = 3 } UiLang;
 
@@ -40,6 +41,7 @@ typedef struct
     const wchar_t *labelApi;
     const wchar_t *apiHint;
     const wchar_t *labelRenderer;
+    const wchar_t *labelQuality;
     const wchar_t *labelResolution;
     const wchar_t *resolutionHint;
     const wchar_t *fullscreen;
@@ -79,6 +81,7 @@ typedef struct
     const wchar_t *msgApiNoShaders;
     const wchar_t *apiLabels[6];
     const wchar_t *rendererLabels[3];
+    const wchar_t *qualityLabels[4];
     const wchar_t *actionLabels[LAC_ACTION_COUNT];
 } LangStrings;
 
@@ -94,6 +97,7 @@ static const LangStrings kStrings[LANG_COUNT] = {
         .labelApi = L"API gráfica:",
         .apiHint = L"GLES 3.0 (Mesa/D3D12): recomendada (estable).\nLas demás APIs son inestables/experimentales y tienen muchos crasheos.",
         .labelRenderer = L"Modo Vulkan (ICD):",
+        .labelQuality = L"Calidad gráfica:",
         .labelResolution = L"Resolución:",
         .resolutionHint = L"ancho x alto",
         .fullscreen = L"Pantalla completa al iniciar",
@@ -144,6 +148,12 @@ static const LangStrings kStrings[LANG_COUNT] = {
             L"Solo GPU Vulkan",
             L"Solo CPU (SwiftShader)"
         },
+        .qualityLabels = {
+            L"Simple (recomendada — equilibrada)",
+            L"Rápida (más FPS, luces simples)",
+            L"Mínima (máx. FPS, sin sombras)",
+            L"Original del juego (Good — más pesada)"
+        },
         .actionLabels = {
             L"Avanzar", L"Retroceder", L"Izquierda", L"Derecha", L"Correr", L"Saltar", L"Agacharse",
             L"Disparar", L"Apuntar", L"Recargar", L"Interactuar", L"Vehículo (subir/bajar)",
@@ -159,6 +169,7 @@ static const LangStrings kStrings[LANG_COUNT] = {
         .labelApi = L"Graphics API:",
         .apiHint = L"GLES 3.0 (Mesa/D3D12): recommended (stable).\nOther APIs are unstable/experimental and crash often.",
         .labelRenderer = L"Vulkan mode (ICD):",
+        .labelQuality = L"Graphics quality:",
         .labelResolution = L"Resolution:",
         .resolutionHint = L"width x height",
         .fullscreen = L"Start in fullscreen",
@@ -209,6 +220,12 @@ static const LangStrings kStrings[LANG_COUNT] = {
             L"Vulkan GPU only",
             L"CPU only (SwiftShader)"
         },
+        .qualityLabels = {
+            L"Simple (recommended — balanced)",
+            L"Fast (more FPS, simple lighting)",
+            L"Fastest (max FPS, no shadows)",
+            L"Game original (Good — heaviest)"
+        },
         .actionLabels = {
             L"Move forward", L"Move back", L"Left", L"Right", L"Sprint", L"Jump", L"Crouch",
             L"Fire", L"Aim", L"Reload", L"Interact", L"Vehicle (enter/exit)",
@@ -224,6 +241,7 @@ static const LangStrings kStrings[LANG_COUNT] = {
         .labelApi = L"API gráfica:",
         .apiHint = L"GLES 3.0 (Mesa/D3D12): recomendada (estável).\nAs demais APIs são instáveis/experimentais e travam com frequência.",
         .labelRenderer = L"Modo Vulkan (ICD):",
+        .labelQuality = L"Qualidade gráfica:",
         .labelResolution = L"Resolução:",
         .resolutionHint = L"largura x altura",
         .fullscreen = L"Iniciar em tela cheia",
@@ -273,6 +291,12 @@ static const LangStrings kStrings[LANG_COUNT] = {
             L"Automático (GPU ou CPU SwiftShader)",
             L"Somente GPU Vulkan",
             L"Somente CPU (SwiftShader)"
+        },
+        .qualityLabels = {
+            L"Simples (recomendada — equilibrada)",
+            L"Rápida (mais FPS, luzes simples)",
+            L"Mínima (máx. FPS, sem sombras)",
+            L"Original do jogo (Good — mais pesada)"
         },
         .actionLabels = {
             L"Avançar", L"Recuar", L"Esquerda", L"Direita", L"Correr", L"Pular", L"Agachar",
@@ -330,6 +354,8 @@ typedef struct
     HWND apiHint;
     HWND lblRenderer;
     HWND rendererCombo;
+    HWND lblQuality;
+    HWND qualityCombo;
     HWND lblResolution;
     HWND presetCombo;
     HWND widthEdit;
@@ -364,6 +390,9 @@ static const int kApiCount = (int)(sizeof(kApiValues) / sizeof(kApiValues[0]));
 
 static const char *const kRendererValues[] = {"auto", "gpu", "swiftshader"};
 static const int kRendererCount = (int)(sizeof(kRendererValues) / sizeof(kRendererValues[0]));
+
+static const char *const kQualityValues[] = {"simple", "fast", "fastest", "original"};
+static const int kQualityCount = (int)(sizeof(kQualityValues) / sizeof(kQualityValues[0]));
 
 static const int kFpsValues[] = {30, 60, 90, 120, 144, 240, 0};
 static const wchar_t *const kFpsNumericLabels[] = {L"30", L"60", L"90", L"120", L"144", L"240"};
@@ -563,6 +592,17 @@ static void RebuildRendererCombo(UiState *ui, int sel)
     if (sel < 0 || sel >= kRendererCount)
         sel = 0;
     SendMessageW(ui->rendererCombo, CB_SETCURSEL, (WPARAM)sel, 0);
+}
+
+static void RebuildQualityCombo(UiState *ui, int sel)
+{
+    const LangStrings *s = S(ui);
+    SendMessageW(ui->qualityCombo, CB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < kQualityCount; ++i)
+        SendMessageW(ui->qualityCombo, CB_ADDSTRING, 0, (LPARAM)s->qualityLabels[i]);
+    if (sel < 0 || sel >= kQualityCount)
+        sel = 0;
+    SendMessageW(ui->qualityCombo, CB_SETCURSEL, (WPARAM)sel, 0);
 }
 
 static void RebuildPresetCombo(UiState *ui, int sel)
@@ -895,6 +935,9 @@ static int ValidateAndSave(UiState *ui)
     int rendSel = (int)SendMessageW(ui->rendererCombo, CB_GETCURSEL, 0, 0);
     if (rendSel < 0 || rendSel >= kRendererCount)
         rendSel = 0;
+    int qualSel = (int)SendMessageW(ui->qualityCombo, CB_GETCURSEL, 0, 0);
+    if (qualSel < 0 || qualSel >= kQualityCount)
+        qualSel = 0;
     int fps = (int)SendMessageW(ui->fpsCombo, CB_GETITEMDATA,
                                SendMessageW(ui->fpsCombo, CB_GETCURSEL, 0, 0), 0);
     if (fps == CB_ERR)
@@ -908,6 +951,7 @@ static int ValidateAndSave(UiState *ui)
     CopyAscii(ui->cfg.graphicsApi, sizeof(ui->cfg.graphicsApi), kApiValues[apiSel]);
     CopyAscii(ui->cfg.renderer, sizeof(ui->cfg.renderer),
               ApiIndexUsesVulkan(apiSel) ? kRendererValues[rendSel] : "auto");
+    CopyAscii(ui->cfg.quality, sizeof(ui->cfg.quality), kQualityValues[qualSel]);
     ui->cfg.width = width;
     ui->cfg.height = height;
     ui->cfg.fullscreen = SendMessageW(ui->fullscreenCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -942,7 +986,7 @@ static void CreateControls(UiState *ui)
         SendMessageW(ui->langCombo, CB_ADDSTRING, 0, (LPARAM)kLangNames[i]);
     SendMessageW(ui->langCombo, CB_SETCURSEL, (WPARAM)ui->lang, 0);
 
-    ui->gfxGroup = AddCtl(ui, L"BUTTON", s->groupGraphics, BS_GROUPBOX, 16, 42, 588, 208, 0);
+    ui->gfxGroup = AddCtl(ui, L"BUTTON", s->groupGraphics, BS_GROUPBOX, 16, 42, 588, 240, 0);
     ui->lblApi = AddCtl(ui, L"STATIC", s->labelApi, SS_LEFT, 32, 70, 110, 18, 0);
     ui->apiCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
                           148, 66, 440, 200, IDC_GFX_API);
@@ -955,61 +999,66 @@ static void CreateControls(UiState *ui)
                                148, 124, 440, 200, IDC_RENDERER);
     RebuildRendererCombo(ui, 0);
 
-    ui->lblResolution = AddCtl(ui, L"STATIC", s->labelResolution, SS_LEFT, 32, 160, 110, 18, 0);
+    ui->lblQuality = AddCtl(ui, L"STATIC", s->labelQuality, SS_LEFT, 32, 160, 114, 18, 0);
+    ui->qualityCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
+                              148, 156, 440, 200, IDC_QUALITY);
+    RebuildQualityCombo(ui, 0);
+
+    ui->lblResolution = AddCtl(ui, L"STATIC", s->labelResolution, SS_LEFT, 32, 192, 110, 18, 0);
     ui->presetCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                             148, 156, 150, 200, IDC_PRESET);
+                             148, 188, 150, 200, IDC_PRESET);
     RebuildPresetCombo(ui, 0);
     ui->widthEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                           312, 156, 64, 24, IDC_WIDTH);
-    AddCtl(ui, L"STATIC", L"x", SS_LEFT, 380, 160, 12, 18, 0);
+                           312, 188, 64, 24, IDC_WIDTH);
+    AddCtl(ui, L"STATIC", L"x", SS_LEFT, 380, 192, 12, 18, 0);
     ui->heightEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                            396, 156, 64, 24, IDC_HEIGHT);
+                            396, 188, 64, 24, IDC_HEIGHT);
     ui->lblResolutionHint = AddCtl(ui, L"STATIC", s->resolutionHint, SS_LEFT,
-                                   468, 160, 120, 18, 0);
+                                   468, 192, 120, 18, 0);
     SendMessageW(ui->widthEdit, EM_SETLIMITTEXT, 5, 0);
     SendMessageW(ui->heightEdit, EM_SETLIMITTEXT, 5, 0);
 
     ui->fullscreenCheck = AddCtl(ui, L"BUTTON", s->fullscreen,
-                                 BS_AUTOCHECKBOX | WS_TABSTOP, 148, 188, 320, 20, IDC_FULLSCREEN);
+                                 BS_AUTOCHECKBOX | WS_TABSTOP, 148, 220, 320, 20, IDC_FULLSCREEN);
 
-    ui->lblFps = AddCtl(ui, L"STATIC", s->labelFps, SS_LEFT, 32, 218, 110, 18, 0);
+    ui->lblFps = AddCtl(ui, L"STATIC", s->labelFps, SS_LEFT, 32, 250, 110, 18, 0);
     ui->fpsCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                          148, 214, 100, 200, IDC_FPS);
+                          148, 246, 100, 200, IDC_FPS);
     RebuildFpsCombo(ui, 60);
-    ui->lblVolume = AddCtl(ui, L"STATIC", s->labelVolume, SS_LEFT, 270, 218, 70, 18, 0);
+    ui->lblVolume = AddCtl(ui, L"STATIC", s->labelVolume, SS_LEFT, 270, 250, 70, 18, 0);
     ui->volumeEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                            344, 214, 64, 24, IDC_VOLUME);
+                            344, 246, 64, 24, IDC_VOLUME);
     SendMessageW(ui->volumeEdit, EM_SETLIMITTEXT, 8, 0);
-    ui->lblVolumeHint = AddCtl(ui, L"STATIC", s->volumeHint, SS_LEFT, 416, 218, 120, 18, 0);
+    ui->lblVolumeHint = AddCtl(ui, L"STATIC", s->volumeHint, SS_LEFT, 416, 250, 120, 18, 0);
 
-    ui->controlsGroup = AddCtl(ui, L"BUTTON", s->groupControls, BS_GROUPBOX, 16, 258, 588, 328, 0);
-    ui->lblActionHeader = AddCtl(ui, L"STATIC", s->actionHeader, SS_LEFT, 32, 282, 300, 18, 0);
+    ui->controlsGroup = AddCtl(ui, L"BUTTON", s->groupControls, BS_GROUPBOX, 16, 290, 588, 328, 0);
+    ui->lblActionHeader = AddCtl(ui, L"STATIC", s->actionHeader, SS_LEFT, 32, 314, 300, 18, 0);
     ui->actionList = AddCtl(ui, L"LISTBOX", L"",
                             LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP,
-                            32, 304, 355, 226, IDC_ACTIONS);
+                            32, 336, 355, 226, IDC_ACTIONS);
     ui->btnChangeKey = AddCtl(ui, L"BUTTON", s->btnChangeKey, BS_PUSHBUTTON | WS_TABSTOP,
-                              400, 304, 188, 30, IDC_CHANGE_KEY);
+                              400, 336, 188, 30, IDC_CHANGE_KEY);
     ui->btnResetOne = AddCtl(ui, L"BUTTON", s->btnResetOne, BS_PUSHBUTTON | WS_TABSTOP,
-                             400, 340, 188, 30, IDC_RESET_ONE);
+                             400, 372, 188, 30, IDC_RESET_ONE);
     ui->btnResetAll = AddCtl(ui, L"BUTTON", s->btnResetAll, BS_PUSHBUTTON | WS_TABSTOP,
-                             400, 376, 188, 30, IDC_RESET_ALL);
+                             400, 408, 188, 30, IDC_RESET_ALL);
     ui->lblControlsHint = AddCtl(ui, L"STATIC", s->controlsHint, SS_LEFT,
-                                 400, 416, 188, 120, 0);
+                                 400, 448, 188, 120, 0);
 
     ui->lblSensitivity = AddCtl(ui, L"STATIC", s->labelSensitivity, SS_LEFT,
-                                32, 548, 155, 18, 0);
+                                32, 580, 155, 18, 0);
     ui->sensEdit = AddCtl(ui, L"EDIT", L"", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
-                          192, 544, 58, 24, IDC_SENS);
+                          192, 576, 58, 24, IDC_SENS);
     SendMessageW(ui->sensEdit, EM_SETLIMITTEXT, 8, 0);
     ui->invertCheck = AddCtl(ui, L"BUTTON", s->invertY, BS_AUTOCHECKBOX | WS_TABSTOP,
-                             264, 546, 150, 20, IDC_INVERT);
+                             264, 578, 150, 20, IDC_INVERT);
 
     ui->statusLabel = AddCtl(ui, L"STATIC", s->statusReady,
-                             SS_LEFT | SS_NOPREFIX, 16, 594, 588, 22, 0);
+                             SS_LEFT | SS_NOPREFIX, 16, 626, 588, 22, 0);
     ui->playButton = AddCtl(ui, L"BUTTON", s->btnPlay, BS_DEFPUSHBUTTON | WS_TABSTOP,
-                            408, 626, 92, 32, IDOK);
+                            408, 658, 92, 32, IDOK);
     ui->exitButton = AddCtl(ui, L"BUTTON", s->btnExit, BS_PUSHBUTTON | WS_TABSTOP,
-                            512, 626, 92, 32, IDCANCEL);
+                            512, 658, 92, 32, IDCANCEL);
 }
 
 static void ApplyLanguage(UiState *ui, int lang)
@@ -1019,6 +1068,7 @@ static void ApplyLanguage(UiState *ui, int lang)
 
     int apiSel = (int)SendMessageW(ui->apiCombo, CB_GETCURSEL, 0, 0);
     int rendSel = (int)SendMessageW(ui->rendererCombo, CB_GETCURSEL, 0, 0);
+    int qualSel = (int)SendMessageW(ui->qualityCombo, CB_GETCURSEL, 0, 0);
     int presetSel = (int)SendMessageW(ui->presetCombo, CB_GETCURSEL, 0, 0);
     int fpsSel = (int)SendMessageW(ui->fpsCombo, CB_GETCURSEL, 0, 0);
     int fpsVal = fpsSel >= 0
@@ -1039,6 +1089,7 @@ static void ApplyLanguage(UiState *ui, int lang)
     SetWindowTextW(ui->lblApi, s->labelApi);
     SetWindowTextW(ui->apiHint, s->apiHint);
     SetWindowTextW(ui->lblRenderer, s->labelRenderer);
+    SetWindowTextW(ui->lblQuality, s->labelQuality);
     SetWindowTextW(ui->lblResolution, s->labelResolution);
     SetWindowTextW(ui->lblResolutionHint, s->resolutionHint);
     SetWindowTextW(ui->fullscreenCheck, s->fullscreen);
@@ -1058,6 +1109,7 @@ static void ApplyLanguage(UiState *ui, int lang)
 
     RebuildApiCombo(ui, apiSel);
     RebuildRendererCombo(ui, rendSel);
+    RebuildQualityCombo(ui, qualSel);
     RebuildPresetCombo(ui, presetSel);
     RebuildFpsCombo(ui, fpsVal);
     RefreshActionList(ui, actionSel);
@@ -1074,6 +1126,8 @@ static void LoadIntoControls(UiState *ui)
     ComboSelectValue(ui->apiCombo, ui->cfg.graphicsApi, kApiValues, kApiCount);
     SendMessageW(ui->rendererCombo, CB_SETCURSEL, 0, 0);
     ComboSelectValue(ui->rendererCombo, ui->cfg.renderer, kRendererValues, kRendererCount);
+    SendMessageW(ui->qualityCombo, CB_SETCURSEL, 0, 0);
+    ComboSelectValue(ui->qualityCombo, ui->cfg.quality, kQualityValues, kQualityCount);
 
     SetResolutionEdits(ui, ui->cfg.width, ui->cfg.height);
     SendMessageW(ui->fullscreenCheck, BM_SETCHECK,
