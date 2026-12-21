@@ -139,6 +139,7 @@ extern "system" {
         dwExStyle: DWORD,
     ) -> BOOL;
     fn GetWindowPlacement(hWnd: HWND, lpwndpl: *mut WINDOWPLACEMENT) -> BOOL;
+    fn PostMessageW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> BOOL;
 }
 
 // Window styles / long indices
@@ -184,6 +185,7 @@ const WM_WINDOWPOSCHANGING: UINT = 0x0046;
 const WM_WINDOWPOSCHANGED: UINT = 0x0047;
 const WM_MOVE: UINT = 0x0003;
 const WM_SIZE: UINT = 0x0005;
+const WM_CLOSE: UINT = 0x0010;
 const WM_ACTIVATE: UINT = 0x0006;
 const WM_NCDESTROY: UINT = 0x0082;
 const WM_NCHITTEST: UINT = 0x0084;
@@ -562,6 +564,25 @@ unsafe fn handle_message(
             }
             WM_SIZE => {
                 note_size(wparam, lparam);
+                0
+            }
+            WM_SYSCOMMAND | WM_CLOSE => {
+                // Caption buttons (minimize/maximize/close) and Alt+F4 are
+                // carried out by DefWindowProcW with a *nested* WM_SYSCOMMAND
+                // (or WM_CLOSE) sent back to this HWND while Unity's WndProc
+                // is still on the stack. Do not swallow them and do not call
+                // Unity recursively: re-post so the normal message loop
+                // handles them at depth 0 (SC_CLOSE still reaches Unity's
+                // own quit path).
+                if msg == WM_SYSCOMMAND {
+                    log(&format!(
+                        "nested WM_SYSCOMMAND 0x{:x} deferred",
+                        (wparam & 0xFFFF) as u32
+                    ));
+                } else {
+                    log("nested WM_CLOSE deferred");
+                }
+                PostMessageW(hwnd, msg, wparam, lparam);
                 0
             }
             WM_WINDOWPOSCHANGING

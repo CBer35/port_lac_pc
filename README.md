@@ -6,7 +6,7 @@ Repositorio de desarrollo y documentación del port nativo Windows x64 de
 solo código del port, parches reproducibles, scripts y documentación para que
 otra persona pueda continuar el trabajo.
 
-## Estado actual (2026-12-20)
+## Estado actual (2026-12-21)
 
 - El renderizado real lo hace `UnityPlayer.dll` + el driver gráfico de la GPU
   (probado en Intel HD 620 con Vulkan `igvk64.dll` 31.0.101.2134 y, desde T24,
@@ -17,7 +17,11 @@ otra persona pueda continuar el trabajo.
   (`UnityRecomp/recomp/windowing_rs` → `lac_windowing.dll`), resize diferido,
   F11 a pantalla completa real, minimizar/maximizar/restaurar/cerrar, entrada
   teclado/ratón, controles de helicóptero, HUD/editor de mapas, ventana sin
-  recrear swapchain en tormenta.
+  recrear swapchain en tormenta. **T25 (2026-12-21)**: corregidos los botones
+  minimizar/maximizar/cerrar de la barra de título (los `WM_SYSCOMMAND`/
+  `WM_CLOSE` anidados que genera `DefWindowProcW` se reenvían con
+  `PostMessageW` y se procesan a profundidad 0); probado en sandbox con clics
+  reales, pendiente de prueba en vivo.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`vulkan`, `gles`,
   `auto`, y `d3d11`/`d3d12`/`glcore` experimentales). Se probaron todos en la
@@ -39,8 +43,9 @@ otra persona pueda continuar el trabajo.
   lanzar. `-console`, `-no-menu`, `-direct`, `-force-gfx-without-build` o
   cualquier flag de API por argv omiten el menú. Probado en sandbox con stub de
   `LACGame.exe` (sin lanzar el juego real); detalle en `soporte_vulkan/README.md`.
-- **T24 (implementado en sandbox 2026-12-20; pendiente de prueba del usuario)**:
-  GLES 3.0 de Unity (`-force-gles30`) sobre **Mesa 26.3.2 `opengl32.dll` con
+- **T24 (confirmado en vivo 2026-12-21 ~00:13)**: «Ahora en GLES 3.0
+  (MESA/D3D12, experimental) correctamente». GLES 3.0 de Unity
+  (`-force-gles30`) sobre **Mesa 26.3.2 `opengl32.dll` con
   backend D3D12** (`GALLIUM_DRIVER=d3d12`) y **Agility SDK 1.618.5**
   (`D3D12\D3D12Core.dll`), para usar la GPU Intel sin el compilador `igc64` ni
   el driver `igvk64`. El `renderer`/ICD Vulkan solo se aplica con API efectiva
@@ -53,6 +58,22 @@ otra persona pueda continuar el trabajo.
   `D3D12\D3D12Core.dll`, `licenses/` (Mesa MIT/SGI-B, Microsoft DirectX/Agility)
   y `PCSettings.json` con `graphicsApi: "gles"` + `renderer: "auto"`; sin ZIP.
   Detalle en `docs/PATCHES.md` §34 y `docs/AGENT_HANDOFF.md` §4q.
+- **Snapshot T24 (2026-12-21)**: copia completa de la versión GLES/Mesa-D3D12
+  funcionando en
+  `C:\Users\Admin\Documents\proyectos\lac_snapshot_2026-12-21_T24_GLES_Mesa_D3D12\`
+  (2,2 GB; `LosAngelesCrimes-PC/` jugable, `fuentes/` pre-T25 y
+  `README-SNAPSHOT.txt`; fuera del árbol de trabajo y sin ZIP).
+- **T25 (código corregido en sandbox 2026-12-21; pendiente prueba en vivo)**:
+  botones minimizar/maximizar/cerrar de la barra de título muertos. Causa: la
+  rama `nested` de `UnityRecomp/recomp/windowing_rs/src/lib.rs` descartaba los
+  `WM_SYSCOMMAND`/`WM_CLOSE` anidados que `DefWindowProcW` envía al pulsar los
+  botones de título; ahora se reenvían con `PostMessageW` y se procesan a
+  profundidad 0 (minimizar/maximizar/restaurar nativos, cierre por el WndProc
+  original de Unity). `lac_windowing.dll` 107.008 B SHA1
+  `85fca7b9fb8985064dde0dbc4570d426c3a7328e`, copiada a `dist/` y
+  `UnityRecomp/run/LAC/`; pruebas sandbox con clics reales `SendInput` y
+  mensajes deterministas OK (`logs/windowing_t25_test.log`). Detalle en
+  `docs/PATCHES.md` §35 y `docs/AGENT_HANDOFF.md` §4r.
 - **T21 (con Vulkan/auto)**: parpadeo/alternancia entre el fotograma anterior y
   el actual con audio funcionando, bugs gráficos persistentes y `Crash!!!` en
   `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers secundarios desde Unity).

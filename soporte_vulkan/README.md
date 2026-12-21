@@ -102,7 +102,13 @@ En `dist/LosAngelesCrimes-PC/`:
   `D3D12\D3D12Core.dll` funciona, una copia en la raíz sin la carpeta falla.
 - `lac_windowing.dll`: host de ventana en Rust (`UnityRecomp/recomp/windowing_rs`),
   obligatorio junto a `LACGame.exe`/`GameAssembly.dll` para la subclase de
-  ventana, F11 a pantalla completa real y el resize diferido.
+  ventana, F11 a pantalla completa real y el resize diferido. Desde T25
+  (107.008 B SHA1 `85fca7b9fb8985064dde0dbc4570d426c3a7328e`) los botones de
+  la barra de título funcionan: la rama anidada del WndProc reenvía con
+  `PostMessageW` los `WM_SYSCOMMAND` (`SC_MINIMIZE`/`SC_MAXIMIZE`/
+  `SC_RESTORE`/`SC_CLOSE`) y `WM_CLOSE` que Windows genera dentro del WndProc
+  de Unity; se procesan a profundidad 0 (minimizar/maximizar nativos, cierre
+  por la salida normal de Unity) sin reentrar en `PlayerLoop`.
 - `vulkan-1.dll`, `vk_swiftshader.dll`, `vk_swiftshader_icd.json` (copiados de
   Brave; ver `LICENCIAS-TERCEROS.txt`).
 - `licenses/`: `Mesa-LICENSE.txt` (MIT + SGI-B-2.0),
@@ -294,15 +300,23 @@ vuelve a copiar el player desde la plantilla de Unity.
 - Con `graphicsApi: "gles"` + Mesa/D3D12 (T24), el log de Unity debe mostrar
   renderer de Mesa/D3D12 y ya no aparecer `igc64`; las sondas sandbox muestran
   `D3D12 (Intel(R) HD Graphics 620)` con ES 3.0, shaders y ETC1/ETC2 correctos.
-  **Pendiente la prueba en vivo del juego real** (el agente no lo lanza).
+  **Confirmado en vivo por el usuario el 2026-12-21 ~00:13** («Ahora en GLES
+  3.0 (MESA/D3D12, experimental) correctamente»); snapshot T24 en
+  `C:\Users\Admin\Documents\proyectos\lac_snapshot_2026-12-21_T24_GLES_Mesa_D3D12\`.
+- Botones de la barra de título (T25, 2026-12-21): probados en sandbox con
+  clics reales `SendInput` y mensajes deterministas (`logs/windowing_t25_test.log`):
+  minimizar, maximizar/restaurar, doble clic en la barra de título y cerrar
+  funcionan en el host `lac_windowing.dll` SHA1
+  `85fca7b9fb8985064dde0dbc4570d426c3a7328e`; **pendiente la prueba en vivo**
+  del usuario desde `dist/LosAngelesCrimes-PC/`.
 
 ## Limitaciones
 
 - SwiftShader es renderizado por CPU: sirve como respaldo funcional, no para
   jugar con fluidez en equipos lentos.
-- Mesa WGL expone ES **3.0** (no 3.1/3.2); si el juego exige shaders
-  `#version 310 es` (hay 4 cadenas en `resources.assets`), podrían fallar. No
-  verificable sin lanzar el juego.
+- Mesa WGL expone ES **3.0** (no 3.1/3.2); aunque los 4 shaders `#version 310
+  es` de `resources.assets` no impidieron el render en la prueba real T24,
+  podrían fallar en mapas o efectos no probados.
 - El crash de Vulkan en `igvk64` con hardware no tiene aún pila/diagnóstico
   definitivo; T24 añade la desactivación de capas implícitas y el camino
   alternativo GLES-Mesa/D3D12.

@@ -1304,3 +1304,59 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   (GLES-Mesa/D3D12 por defecto; si falla, elegir Vulkan en el menú y enviar
   logs, `Crash_*` y FPS). Posible limitación: shaders `#version 310 es` sobre
   contexto ES 3.0; no verificable en sandbox sin lanzar el juego.
+
+## 2026-12-21 — Sesión 18: confirmación GLES/Mesa-D3D12, snapshot T24 y botones de barra de título (T25)
+
+- **Confirmación en vivo de T24**: el usuario reportó «Ahora en GLES 3.0
+  (MESA/D3D12, experimental) correctamente». El juego real funciona con
+  `-force-gles30` + Mesa 26.3.2/D3D12 + Agility SDK 1.618.5; los shaders
+  `#version 310 es` de los assets no impidieron el renderizado. Se cierra
+  T24 en `docs/TODO_BUGS_2026-12-19.md`.
+- **Snapshot T24**: creada en
+  `C:\Users\Admin\Documents\proyectos\lac_snapshot_2026-12-21_T24_GLES_Mesa_D3D12\`
+  (2,2 GB, fuera de `port_lac_pc`): `LosAngelesCrimes-PC/` jugable
+  (`PCSettings.json` `graphicsApi: "gles"`/`renderer: "auto"`, SHA1
+  `52393b88cff204139cf4ef30f6f10aa3721d97e0`), `fuentes/` (soporte_vulkan,
+  docs y `windowing_rs/src/lib.rs` pre-T25, repo commit `a6794dd`) y
+  `README-SNAPSHOT.txt`. La copia inicial tomó un `PCSettings.json`
+  intermedio con `d3d11`; se normalizó al `gles`/`auto` confirmado y se
+  refrescaron los logs con los de la última ejecución GLES. No se tocó el
+  árbol `dist` ni se creó ZIP.
+- **Nuevo bug del usuario**: los botones minimizar/maximizar/cerrar de la
+  barra de título «no hacen nada, literalmente están totalmente bug».
+  Investigación con arnés Win32 en sandbox (`%TEMP%\opencode\win_click_test`):
+  - los clics reales llegan como `WM_NCLBUTTONDOWN` con `HTMINBUTTON=8`,
+    `HTMAXBUTTON=9`, `HTCLOSE=20`; el WndProc de prueba llama a
+    `DefWindowProcW`, que envía a la ventana un `WM_SYSCOMMAND` anidado
+    (`SC_MINIMIZE 0xF020`, `SC_MAXIMIZE 0xF030`, `SC_CLOSE 0xF060`);
+  - en `UnityRecomp/recomp/windowing_rs/src/lib.rs`, la rama `nested` de
+    `handle_message()` devolvía 0 para cualquier mensaje no listado, así que
+    `WM_SYSCOMMAND` (y `WM_CLOSE` anidado) se tragaban: ni minimizaba, ni
+    maximizaba, ni cerraba. Es la causa que dejaba abierto T16.
+- **Corrección T25** (`windowing_rs/src/lib.rs`): en la rama `nested`, nuevo
+  brazo `WM_SYSCOMMAND | WM_CLOSE` que registra el evento
+  (`nested WM_SYSCOMMAND 0x... deferred` / `nested WM_CLOSE deferred`) y
+  reenvía el mensaje con `PostMessageW(hwnd, msg, wparam, lparam)`
+  devolviendo 0. El mensaje se procesa luego a profundidad 0 por el camino
+  normal: `SC_MINIMIZE/MAXIMIZE/RESTORE` → `DefWindowProcW` nativo y
+  `SC_CLOSE`/`WM_CLOSE` → WndProc original de Unity (salida normal). Se añadió
+  la constante `WM_CLOSE` y el import de `PostMessageW`; no se llama a Unity
+  desde la rama anidada. `cargo build --release` OK
+  (`logs/build_windowing_t25.log`): `lac_windowing.dll` 107.008 B SHA1
+  `85fca7b9fb8985064dde0dbc4570d426c3a7328e`, copiada a
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`.
+- **Verificación sandbox** (`logs/windowing_t25_test.log`):
+  - clics reales `SendInput` en ventana activa: minimizar → `iconic=1` y
+    restaurar; maximizar → `zoomed=1` y restaurar; cerrar → `close_seen=1
+    valid=0` con `nested WM_SYSCOMMAND 0xf020/0xf030/0xf060 deferred` y
+    `nested WM_CLOSE deferred`;
+  - determinista: `WM_SYSCOMMAND` a profundidad 0 (minimizar/maximizar/
+    restaurar/cerrar), doble clic de título (`0xF032`/`0xF122`) maximiza y
+    restaura, y cierre a profundidad 0 por el WndProc original.
+  - No se lanzó el juego real; pendiente de prueba del usuario desde
+    `dist/LosAngelesCrimes-PC/`.
+- **Documentación y repo**: `docs/PATCHES.md` §35, `docs/TODO_BUGS_2026-12-19.md`
+  T25 (y T24 cerrado/T16 referenciado), `docs/AGENT_HANDOFF.md` §4q (T24,
+  que faltaba como sección) y §4r (T25), `soporte_vulkan/README.md` y
+  `README.md`; sincronizado `port_lac_pc_repo` con commit+push a `main`.
+  **Sin ZIP**.

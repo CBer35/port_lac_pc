@@ -1688,3 +1688,90 @@ Vulkan ni el compilador OpenGL de Intel.
   `dist/LosAngelesCrimes-PC.zip` hasta que declare una versión estable. El
   repo de publicación solo lleva fuentes/docs (los binarios Mesa/D3D12 están
   en `.gitignore` por `*.dll`).
+
+## 35. Snapshot T24 y botones de la barra de título (T25, 2026-12-21)
+
+**Contexto**: el usuario confirmó el 2026-12-21 (~00:13) que GLES 3.0 con
+Mesa/D3D12 funciona correctamente en el juego real: «Ahora en GLES 3.0
+(MESA/D3D12, experimental) correctamente». Pidió crear una snapshot de esa
+versión en una ubicación fuera del árbol de trabajo y reportó un bug nuevo:
+«la UI de la ventana (minimizar, agrandar y cerrar la ventana) les doy click y
+no hacen nada, literalmente están totalmente bug».
+
+### Snapshot T24 (pre-T25)
+
+- Ruta: `C:\Users\Admin\Documents\proyectos\lac_snapshot_2026-12-21_T24_GLES_Mesa_D3D12\`
+  (2,2 GB, fuera de `port_lac_pc`).
+- Contenido:
+  - `LosAngelesCrimes-PC/`: copia completa de `dist/LosAngelesCrimes-PC/`
+    con la configuración GLES confirmada (`graphicsApi: "gles"`,
+    `renderer: "auto"`, 752 B SHA1
+    `52393b88cff204139cf4ef30f6f10aa3721d97e0`), `opengl32.dll` (SHA1
+    `096b7a18d11ab78e64107540914a41f1d1dc836e`), `D3D12\D3D12Core.dll`
+    (SHA1 `36460c41a26295bfef1e72ee99c337ba9c30903c`), `LAC.exe` (SHA1
+    `faa337e332519983187123b4cb62f09d5fb7a697`), `lac_windowing.dll`
+    anterior a T25 (SHA1 `797cbde02eab08ab10d969e2544e579e28ca1615`),
+    `licenses/`, `userdata/` y los logs de la última ejecución GLES.
+  - `fuentes/`: `soporte_vulkan/`, `docs/` y
+    `UnityRecomp/recomp/windowing_rs/` (con `src/lib.rs` pre-T25) de la
+    versión T24 (repo en commit `a6794dd`).
+  - `README-SNAPSHOT.txt` con el estado y los hashes.
+- La copia inicial tomó un `PCSettings.json` intermedio con `d3d11` mientras
+  el usuario probaba opciones; se sustituyó por el `gles`/`auto` confirmado
+  y se actualizaron los logs de la snapshot con los de la última ejecución
+  GLES.
+
+### Botones minimizar / maximizar / cerrar (T25)
+
+- **Síntoma**: pulsar los botones de la barra de título (minimizar,
+  maximizar/restaurar, cerrar) no hacía nada. El resto del host de ventana
+  (F11, resize diferido) no estaba afectado por este fallo.
+- **Causa raíz**: `UnityRecomp/recomp/windowing_rs/src/lib.rs`,
+  `handle_message()`. Al pulsar un botón de no-cliente, el WndProc original
+  de Unity llama a `DefWindowProcW`, que responde **dentro de la misma pila**
+  (con `DEPTH > 0`) enviando a la ventana un `WM_SYSCOMMAND` anidado:
+  - `SC_MINIMIZE` (`0xF020`), `SC_MAXIMIZE` (`0xF030`), `SC_CLOSE` (`0xF060`);
+  - doble clic en la barra de título: `0xF032` (maximizar) / `0xF122`
+    (restaurar);
+  - `SC_CLOSE` deriva además en un `WM_CLOSE` anidado.
+  La rama `if nested` solo contemplaba `WM_SIZE`, `WM_GETMINMAXINFO` y
+  mensajes de pintura/posición; todo lo demás caía en `_ => 0`, por lo que
+  esos `WM_SYSCOMMAND`/`WM_CLOSE` se descartaban y Windows nunca minimizaba,
+  maximizaba ni cerraba la ventana. Es la misma clase de reentrada anidada
+  que el host evita para no volver a entrar en `PlayerLoop`.
+- **Corrección** (`windowing_rs/src/lib.rs`):
+  - Nueva constante `WM_CLOSE = 0x0010` e import de `PostMessageW`.
+  - En la rama `nested`, nuevo brazo `WM_SYSCOMMAND | WM_CLOSE`: registra
+    `nested WM_SYSCOMMAND 0x... deferred` o `nested WM_CLOSE deferred` y
+    reenvía el mensaje con `PostMessageW(hwnd, msg, wparam, lparam)`,
+    devolviendo 0. Así no se llama a Unity desde dentro del WndProc original.
+  - El mensaje reenviado se procesa después en el bucle de mensajes con
+    `DEPTH == 0` y sigue el camino normal ya existente: `SC_MINIMIZE`,
+    `SC_MAXIMIZE`, `SC_RESTORE` → `DefWindowProcW` nativo (el `WM_SIZE`
+    resultante actualiza `MINIMIZED` y agenda el `SetResolution` diferido vía
+    `tick()`); `SC_CLOSE` → `CallWindowProcW` al WndProc original de Unity
+    (salida ordenada); `WM_CLOSE` a profundidad 0 → WndProc de Unity.
+- **Compilación**: `cd UnityRecomp/recomp/windowing_rs && cargo build --release`
+  OK (`logs/build_windowing_t25.log`). `lac_windowing.dll` 107.008 B SHA1
+  `85fca7b9fb8985064dde0dbc4570d426c3a7328e`, copiada a
+  `UnityRecomp/run/LAC/lac_windowing.dll` y
+  `dist/LosAngelesCrimes-PC/lac_windowing.dll`. La snapshot T24 conserva la
+  DLL anterior (`797cbde0…`).
+- **Pruebas sandbox** (`logs/windowing_t25_test.log`, arnés Win32 en
+  `%TEMP%\opencode\win_click_test`; no se lanzó el juego real):
+  - clics reales `SendInput` sobre ventana activa con subclase T25:
+    `WM_NCLBUTTONDOWN` 8/9/20 → `nested WM_SYSCOMMAND 0xf020/0xf030/0xf060
+    deferred` → minimizar `iconic=1` y restaurar, maximizar `zoomed=1` y
+    restaurar, cerrar `nested WM_CLOSE deferred` → `close_seen=1 valid=0`;
+  - test determinista: `WM_SYSCOMMAND` a profundidad 0
+    minimizar/maximizar/restaurar/cerrar; doble clic de título
+    (`0xF032`/`0xF122`) maximiza y restaura; `SC_CLOSE` a profundidad 0
+    cierra por el WndProc original;
+  - en la primera ejecución de clics reales con la ventana aún sin foco el
+    primer clic solo activó la ventana; repetido con la ventana activa pasó
+    3/3. Es comportamiento normal de Windows, no del port.
+- **Entrega**: `dist/LosAngelesCrimes-PC/lac_windowing.dll` actualizado;
+  `PCSettings.json` sigue con `graphicsApi: "gles"` y `renderer: "auto"`.
+  **Sin ZIP** (se mantiene la regla de no comprimir hasta que el usuario
+  declare versión estable). Pendiente la prueba en vivo del usuario desde
+  `dist/LosAngelesCrimes-PC/`.
