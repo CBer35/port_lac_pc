@@ -1110,3 +1110,50 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
   `set VK_LOADER_LAYERS_DISABLE=~all~` antes de lanzar y `LAC.exe -console` para ver la
   línea de lanzamiento. Si empeorara, `set LAC_NO_VK_SAFE_ARGS=1`; enviar `Player.log`,
   `unityrecomp_recomp.log`, `unityrecomp_stderr.log` y `Crashes` nuevos si persiste.
+
+## 2026-12-20 — Sesión 15: renderizador alternativo sin Vulkan (T22, GLES por defecto)
+
+- **Petición del usuario**: «Ponlo sin vulkan, con otro renderizador?». Se revisaron las API
+  del `UnityPlayer.dll` 6000.3.18f1 y los shaders del build: los 66 shaders tienen
+  variantes `GLES3Plus` y `Vulkan`; D3D11/D3D12/GL Core no tienen shaders y el player los
+  rechaza como «not built from editor» (con `-force-gfx-without-build` serían
+  experimentales, sin shaders utilizables). `-force-gles` es OpenGL ES 3 sobre WGL
+  (`opengl32.dll`; sin `libEGL`/`libGLESv2`) y la única alternativa realista.
+- **Antecedente**: la prueba de `-force-gles` del 18-dic 00:50 (`logs/backend_gles.log`,
+  build anterior a `force-gfx-direct=1` y al host Rust) creó el contexto GLES 3.2 sobre
+  Intel HD 620, pasó física/input y abortó a los 1,3 s con `3221226356` (`0xC0000409`)
+  antes de `InitializeOrResetSwapChain`, sin dump. Falta comprobar en vivo si el build
+  actual (direct + host Rust) supera ese punto.
+- **Implementación (`soporte_vulkan/launcher.c`)**: nuevo ajuste `graphicsApi` en
+  `PCSettings.json` / `LAC_GRAPHICS_API`: `gles` (por defecto, añade `-force-gles`),
+  `vulkan` (`-force-vulkan` + flags T21), `d3d11`/`d3d12`/`glcore` (experimentales, con
+  `-force-gfx-without-build`), `auto` (sin flag de API + T21). Los flags T21 solo se añaden
+  en `vulkan`/`auto`. Si el usuario pasa `-force-vulkan`/`-force-gles*`/`-force-d3d*`/
+  `-force-glcore` a `LAC.exe`, se respeta y no se inyecta otro flag de API (T21 según
+  corresponda). En `-console` se muestra `Renderizador gráfico solicitado: ...` y la línea
+  de lanzamiento. Añadido `"graphicsApi": "gles"` a los tres `PCSettings.json`
+  (`dist/LosAngelesCrimes-PC/`, `UnityRecomp/run/LAC/`, `UnityRecomp/profiles/lac/`).
+  `boot.config` no cambia (`force-vulkan=1`; el `-force-gles` de `argv` tiene prioridad,
+  ya comprobado el 18-dic).
+- **Build/verificación**: `LAC.exe` 174.592 B SHA1 `08710815af2b777b0a75159b98dd57ac40c89c13`
+  (`logs/build_launcher_gles.log`), copiado a `dist/` y `run/LAC/`. Stub
+  `GetCommandLineW` (`logs/launcher_test`, eliminado): 12 casos OK (default GLES sin T21;
+  config Vulkan con T21; `gameArgs`/`LAC_GAME_ARGS`; flags de usuario; d3d11/d3d12; valor
+  inválido → GLES; env `LAC_GRAPHICS_API`; `LAC_NO_VK_SAFE_ARGS=1`; `-console`). Sin tocar
+  Rust, `pc_input.cpp`, `GameAssembly.dll` ni `UnityPlayer.dll`.
+- **Entrega**: `dist/LosAngelesCrimes-PC/` limpiado de `userdata/` y logs;
+  `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.006.247 B, 689 entradas, SHA1
+  `983d4e9ede8a804642405dcc79b31368a64abeba`, SHA256
+  `e1917073573ef0a30d6923e65cfc2323b8c0f25cf57cdc9e1b4451ae2f480d6c`; `unzip -tq` sin
+  errores (`logs/zip_t22.log`, `logs/unzip_t22.log`); `LAC.exe` dentro del ZIP SHA1
+  `08710815af2b777b0a75159b98dd57ac40c89c13` y `PCSettings.json` SHA1
+  `6de73f05261e62368040d6bfb8813d58d5767fb2`. Documentado en `docs/PATCHES.md` §32,
+  `docs/TODO_BUGS_2026-12-19.md` T22, `docs/AGENT_HANDOFF.md` §4o y
+  `soporte_vulkan/README.md`. **Sin prueba en vivo** (instrucción del usuario).
+- **Instrucciones de prueba**: cerrar OBS/TikTok/RTSS; usar el ZIP nuevo; lanzar
+  `LAC.exe -console` y confirmar `[estado] Renderizador gráfico solicitado: OpenGL ES 3
+  (WGL)` + `-force-gles` en la línea de lanzamiento, y en `Player.log` `Forcing GfxDevice:
+  OpenGL ES 3` + `OPENGL LOG: Creating OpenGL ES 3.2 graphics device ...` hasta menú y
+  partida. Si GLES vuelve a abortar antes de renderizar (`0xC0000409`), poner
+  `"graphicsApi": "vulkan"` en `PCSettings.json` o `set LAC_GRAPHICS_API=vulkan` para
+  volver a Vulkan (con T21) y enviar `Player.log`, logs del port y `Crash_*`.

@@ -6,6 +6,15 @@
 //       solo cuando no hay ningún dispositivo Vulkan hardware utilizable.
 //     "gpu" (o "vulkan"): no añade SwiftShader; usa solo los ICD del sistema.
 //     "swiftshader" (o "cpu"): fuerza solo el ICD local vk_swiftshader_icd.json.
+// - Lee "graphicsApi" de PCSettings.json o la variable LAC_GRAPHICS_API:
+//     "gles" (por defecto): añade -force-gles (OpenGL ES 3 sobre WGL; única API
+//       alternativa con shaders GLES3Plus compilados en los datos del juego).
+//     "vulkan": añade -force-vulkan y los flags Vulkan seguros de T21.
+//     "d3d11"/"d3d12"/"glcore": experimental, añade -force-gfx-without-build
+//       (el build del juego no trae shaders para estas APIs).
+//     "auto": no fuerza API (manda boot.config; en la dist, Vulkan con T21).
+//   Un flag -force-vulkan/-force-gles/-force-d3d*/-force-glcore pasado a LAC.exe
+//   tiene prioridad sobre la configuración.
 // - Arranca LACGame.exe (el reproductor Unity original) con los mismos
 //   argumentos y directorio de trabajo.
 // - Con "-console" muestra en una consola, en tiempo real, los registros de
@@ -19,6 +28,9 @@
 #include <stdarg.h>
 
 typedef enum { RENDER_AUTO, RENDER_GPU, RENDER_SWIFTSHADER } RendererMode;
+
+// API gráfica solicitada al reproductor Unity (argv).
+typedef enum { GFX_GLES, GFX_VULKAN, GFX_D3D11, GFX_D3D12, GFX_GLCORE, GFX_AUTO } GraphicsApi;
 
 static HANDLE g_consoleOut = INVALID_HANDLE_VALUE;
 static HANDLE g_consoleIn = INVALID_HANDLE_VALUE;
@@ -136,6 +148,156 @@ static RendererMode LoadRendererMode(const wchar_t *folder)
     if (SameText(value, "swiftshader") || SameText(value, "cpu") || SameText(value, "software"))
         return RENDER_SWIFTSHADER;
     return RENDER_AUTO;
+}
+
+static int TryParseGraphicsApi(const char *value, GraphicsApi *out)
+{
+    if (SameText(value, "gles") || SameText(value, "opengles") ||
+        SameText(value, "opengl-es") || SameText(value, "gl"))
+    {
+        *out = GFX_GLES;
+        return 1;
+    }
+    if (SameText(value, "vulkan") || SameText(value, "vk"))
+    {
+        *out = GFX_VULKAN;
+        return 1;
+    }
+    if (SameText(value, "d3d11") || SameText(value, "direct3d11"))
+    {
+        *out = GFX_D3D11;
+        return 1;
+    }
+    if (SameText(value, "d3d12") || SameText(value, "direct3d12"))
+    {
+        *out = GFX_D3D12;
+        return 1;
+    }
+    if (SameText(value, "glcore") || SameText(value, "openglcore") ||
+        SameText(value, "opengl-core"))
+    {
+        *out = GFX_GLCORE;
+        return 1;
+    }
+    if (SameText(value, "auto") || SameText(value, "default"))
+    {
+        *out = GFX_AUTO;
+        return 1;
+    }
+    return 0;
+}
+
+// Por defecto este build pide GLES (sin Vulkan) si no hay configuración válida.
+static GraphicsApi LoadGraphicsApi(const wchar_t *folder)
+{
+    GraphicsApi api = GFX_GLES;
+    wchar_t env[64];
+    DWORD len = GetEnvironmentVariableW(L"LAC_GRAPHICS_API", env,
+                                        (DWORD)(sizeof(env) / sizeof(env[0])));
+    if (len > 0 && len < (DWORD)(sizeof(env) / sizeof(env[0])))
+    {
+        env[len] = 0;
+        char utf8[128];
+        if (WideCharToMultiByte(CP_UTF8, 0, env, -1, utf8, (int)sizeof(utf8), NULL, NULL) > 0)
+        {
+            Trim(utf8);
+            if (TryParseGraphicsApi(utf8, &api))
+                return api;
+        }
+    }
+    wchar_t path[32768];
+    if (swprintf(path, sizeof(path) / sizeof(path[0]), L"%ls\\PCSettings.json", folder) < 0)
+        return api;
+    char value[64];
+    if (!ReadJsonString(path, "graphicsApi", value, sizeof(value)))
+        return api;
+    Trim(value);
+    if (TryParseGraphicsApi(value, &api))
+        return api;
+    return GFX_GLES;
+}
+
+static const wchar_t *GraphicsApiName(GraphicsApi api)
+{
+    switch (api)
+    {
+    case GFX_GLES: return L"OpenGL ES 3 (WGL)";
+    case GFX_VULKAN: return L"Vulkan";
+    case GFX_D3D11: return L"Direct3D 11 (experimental, sin shaders)";
+    case GFX_D3D12: return L"Direct3D 12 (experimental, sin shaders)";
+    case GFX_GLCORE: return L"OpenGL Core (experimental, sin shaders)";
+    case GFX_AUTO: return L"auto (boot.config)";
+    }
+    return L"OpenGL ES 3 (WGL)";
+}
+
+static const wchar_t *GraphicsApiArgs(GraphicsApi api)
+{
+    switch (api)
+    {
+    case GFX_GLES: return L"-force-gles";
+    case GFX_VULKAN: return L"-force-vulkan";
+    case GFX_D3D11: return L"-force-d3d11 -force-gfx-without-build";
+    case GFX_D3D12: return L"-force-d3d12 -force-gfx-without-build";
+    case GFX_GLCORE: return L"-force-glcore -force-gfx-without-build";
+    case GFX_AUTO: return L"";
+    }
+    return L"-force-gles";
+}
+
+// Detecta si el usuario pasó ya un flag de API gráfica a LAC.exe para no
+// duplicar/contradecir la configuración: 0 = ninguno, 1 = Vulkan, 2 = otro.
+static int TokenStartsWithCI(const wchar_t *start, size_t len, const wchar_t *prefix)
+{
+    size_t i = 0;
+    while (prefix[i])
+    {
+        if (i >= len || LowerAsciiW(start[i]) != LowerAsciiW(prefix[i]))
+            return 0;
+        ++i;
+    }
+    return 1;
+}
+
+static int ScanUserGraphicsFlags(const wchar_t *args)
+{
+    if (!args)
+        return 0;
+    const wchar_t *q = args;
+    while (*q)
+    {
+        while (*q == L' ' || *q == L'\t')
+            ++q;
+        if (!*q)
+            break;
+        const wchar_t *start = q;
+        BOOL inQuotes = FALSE;
+        while (*q)
+        {
+            if (*q == L'"')
+            {
+                inQuotes = !inQuotes;
+                ++q;
+            }
+            else if (!inQuotes && (*q == L' ' || *q == L'\t'))
+            {
+                break;
+            }
+            else
+            {
+                ++q;
+            }
+        }
+        size_t len = (size_t)(q - start);
+        if (TokenStartsWithCI(start, len, L"-force-vulkan"))
+            return 1;
+        if (TokenStartsWithCI(start, len, L"-force-gles") ||
+            TokenStartsWithCI(start, len, L"-force-d3d11") ||
+            TokenStartsWithCI(start, len, L"-force-d3d12") ||
+            TokenStartsWithCI(start, len, L"-force-glcore"))
+            return 2;
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -303,12 +465,15 @@ static void AppendArgText(wchar_t *dst, size_t cap, const wchar_t *text)
     dst[len] = 0;
 }
 
-// Construye los argumentos extra del hijo: defaults T21 + PCSettings.json
+// Construye los argumentos extra del hijo: flag de API gráfica (si no lo pasó
+// ya el usuario) + defaults T21 solo para Vulkan/auto + PCSettings.json
 // ("gameArgs", opcional) + variable de entorno LAC_GAME_ARGS (opcional).
-static void LoadExtraGameArgs(const wchar_t *folder, wchar_t *out, size_t cap)
+static void LoadExtraGameArgs(const wchar_t *folder, const wchar_t *apiFlags,
+                              BOOL useVulkanSafe, wchar_t *out, size_t cap)
 {
     out[0] = 0;
-    if (!EnvIsTrue(L"LAC_NO_VK_SAFE_ARGS"))
+    AppendArgText(out, cap, apiFlags);
+    if (useVulkanSafe && !EnvIsTrue(L"LAC_NO_VK_SAFE_ARGS"))
         AppendArgText(out, cap, kDefaultGameArgs);
 
     wchar_t path[32768];
@@ -718,7 +883,23 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
         return 1;
     const wchar_t *childArgs = consoleMode ? filteredArgs : p;
     static wchar_t gameArgs[4096];
-    LoadExtraGameArgs(exe, gameArgs, sizeof(gameArgs) / sizeof(gameArgs[0]));
+    const GraphicsApi graphicsApi = LoadGraphicsApi(exe);
+    const wchar_t *apiFlags = GraphicsApiArgs(graphicsApi);
+    BOOL useVulkanSafe = (graphicsApi == GFX_VULKAN || graphicsApi == GFX_AUTO);
+    const wchar_t *effectiveApiName = GraphicsApiName(graphicsApi);
+    const int userGraphicsFlag = ScanUserGraphicsFlags(childArgs);
+    if (userGraphicsFlag == 1)
+    {
+        apiFlags = L"";
+        useVulkanSafe = TRUE;
+        effectiveApiName = L"Vulkan (flag en argv)";
+    }
+    else if (userGraphicsFlag == 2)
+    {
+        apiFlags = L"";
+        useVulkanSafe = FALSE;
+        effectiveApiName = L"otro (flag en argv)";
+    }
     BOOL ownConsole = FALSE;
     if (consoleMode && !SetupConsole(&ownConsole))
     {
@@ -727,6 +908,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
         consoleMode = FALSE;
         childArgs = p;
     }
+    LoadExtraGameArgs(exe, apiFlags, useVulkanSafe, gameArgs,
+                      sizeof(gameArgs) / sizeof(gameArgs[0]));
 
     static wchar_t portLog[32768];
     static wchar_t portErr[32768];
@@ -767,6 +950,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
             TailInit(&tails[tailCount++], portErr, L"stderr", TRUE);
 
         ConsoleStatus(L"Los Angeles Crimes - modo consola");
+        ConsoleStatus(L"Renderizador gráfico solicitado: %ls", effectiveApiName);
         ConsoleStatus(L"Mostrando en tiempo real los registros de Unity y del port.");
         ConsoleStatus(L"Cerrar esta consola no cierra el juego; el juego sigue funcionando normal.");
     }

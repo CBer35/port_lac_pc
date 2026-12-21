@@ -8,24 +8,36 @@ otra persona pueda continuar el trabajo.
 
 ## Estado actual (2026-12-20)
 
-- El renderizado real lo hace `UnityPlayer.dll` + el driver Vulkan de la GPU
-  (probado en Intel HD 620, `igvk64.dll` 31.0.101.2134). El port no reescribe
-  el motor gráfico: aporta el host de ventana/entrada, la capa de compatibilidad
-  y parches documentados sobre `UnityPlayer.dll`.
+- El renderizado real lo hace `UnityPlayer.dll` + el driver gráfico de la GPU
+  (probado en Intel HD 620 con Vulkan `igvk64.dll` 31.0.101.2134; desde T22 se
+  pide OpenGL ES 3 sobre WGL por defecto). El port no reescribe el motor gráfico:
+  aporta el host de ventana/entrada, la capa de compatibilidad y parches
+  documentados sobre `UnityPlayer.dll`.
 - **Resuelto y empaquetado**: host de ventana/WndProc en Rust
   (`UnityRecomp/recomp/windowing_rs` → `lac_windowing.dll`), resize diferido,
   F11 a pantalla completa real, minimizar/maximizar/restaurar/cerrar, entrada
   teclado/ratón, controles de helicóptero, HUD/editor de mapas, ventana sin
   recrear swapchain en tormenta.
-- **Aplicado (T21, pendiente de prueba en vivo)**: parpadeo/alternancia entre el
-  fotograma anterior y el actual con audio funcionando, bugs gráficos persistentes
-  y `Crash!!!` en `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers
+- **Aplicado (T22, pendiente de prueba en vivo)**: el renderizador por defecto pasa a
+  ser **OpenGL ES 3 sobre WGL (`-force-gles`), sin Vulkan**, seleccionable con
+  `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles` por defecto,
+  `vulkan`, y `d3d11`/`d3d12`/`glcore` experimentales; `auto` deja mandar a
+  `boot.config`). Los 66 shaders del juego tienen variantes `GLES3Plus` y `Vulkan`;
+  D3D11/D3D12/GL Core no tienen shaders y el player los rechaza como «not built from
+  editor». La prueba antigua de `-force-gles` (18-dic, build previo a
+  `force-gfx-direct=1` y al host Rust) abortaba a los 1,3 s con `0xC0000409` antes de
+  `InitializeOrResetSwapChain`; queda confirmar en vivo si el build actual pasa de ahí.
+  Si no, `"graphicsApi": "vulkan"` (o `LAC_GRAPHICS_API=vulkan`) restaura Vulkan.
+- **T21 (solo con Vulkan/auto, pendiente de prueba en vivo)**: parpadeo/alternancia
+  entre el fotograma anterior y el actual con audio funcionando, bugs gráficos
+  persistentes y `Crash!!!` en `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers
   secundarios desde Unity). El timeout de presentación de 2 s (T20) no resolvió el
-  fallo. `LAC.exe` (`soporte_vulkan/launcher.c`) añade ahora a la línea de
-  comandos de `LACGame.exe` `-vulkan-disable-secondary-commandbuffers` y
+  fallo. Con API Vulkan/auto, `LAC.exe` (`soporte_vulkan/launcher.c`) añade a la línea
+  de comandos de `LACGame.exe` `-vulkan-disable-secondary-commandbuffers` y
   `-disable-vulkan-command-buffer-recycling` (Unity solo los lee de `argv`, no de
-  `boot.config`). Ver `docs/TODO_BUGS_2026-12-19.md` (T20/T21), `docs/PATCHES.md`
-  §30–§31 y `soporte_vulkan/README.md`.
+  `boot.config`). Con GLES esos flags no se añaden. Ver
+  `docs/TODO_BUGS_2026-12-19.md` (T20–T22), `docs/PATCHES.md` §30–§32 y
+  `soporte_vulkan/README.md`.
 - **Pendiente de prueba en vivo del usuario** tras cada cambio; este repo se
   mantiene sin ejecutar el juego en la PC de desarrollo.
 

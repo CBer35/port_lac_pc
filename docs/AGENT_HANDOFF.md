@@ -1120,3 +1120,66 @@ Notas de invocación:
      no aplicadas: `wait-for-present=after-script-late-update` o `force-gfx-st=1` en
      `LACGame_Data/boot.config`, actualizar driver Intel 31.0.101.2145+.
   Detalle en `docs/PATCHES.md` §31 y `docs/BITACORA.md` sesión 14.
+
+## 4o. Estado actual (sesión 15, 2026-12-20: renderizador alternativo sin Vulkan, T22)
+
+- **Petición del usuario**: «Ponlo sin vulkan, con otro renderizador?». Se revisaron las API
+  del `UnityPlayer.dll` 6000.3.18f1 y los 66 shaders del juego: todos tienen variantes
+  `GLES3Plus` y `Vulkan`; D3D11/D3D12/GL Core no están construidos en el player
+  (`Forced GfxDevice '...' was not built from editor, shaders will not be available` →
+  `InitializeEngineGraphics failed`). Con `-force-gfx-without-build` se saltaría esa
+  comprobación, pero faltan shaders D3D/GLCore: experimental, no usable para jugar.
+  `-force-gles` = OpenGL ES 3 sobre WGL (`opengl32.dll`; sin `libEGL`/`libGLESv2`) es la
+  única alternativa con shaders. Antecedente: la prueba de `-force-gles` del 18-dic 00:50
+  (`logs/backend_gles.log`, build anterior a `force-gfx-direct=1` y al host Rust) creó
+  `OpenGL ES 3.2 - Build 31.0.101.2134` sobre Intel HD 620, pasó física/input y abortó a
+  los 1,3 s con `3221226356` (`0xC0000409`) antes de `InitializeOrResetSwapChain`, sin
+  dump. Pendiente de comprobar en vivo con el build actual.
+- **Cambio (`soporte_vulkan/launcher.c`)**: nuevo `graphicsApi` en `PCSettings.json` o
+  `LAC_GRAPHICS_API`: `gles` (por defecto; añade `-force-gles`), `vulkan`
+  (`-force-vulkan` + flags T21), `d3d11`/`d3d12`/`glcore` (experimentales; flag de API +
+  `-force-gfx-without-build`), `auto` (sin flag de API; añade T21). Los flags T21 solo se
+  añaden en `vulkan`/`auto`; con GLES no se pasan. Un flag `-force-vulkan`, `-force-gles*`,
+  `-force-d3d11`, `-force-d3d12` o `-force-glcore` pasado a `LAC.exe` tiene prioridad y el
+  lanzador no añade otro flag de API (T21 sí si es Vulkan). En `-console` se muestra
+  `[estado] Renderizador gráfico solicitado: ...`. Añadido `"graphicsApi": "gles"` a
+  `dist/LosAngelesCrimes-PC/PCSettings.json`, `UnityRecomp/run/LAC/PCSettings.json` y
+  `UnityRecomp/profiles/lac/PCSettings.json`. `boot.config` no cambia (`force-vulkan=1`
+  sigue para arranques directos; `-force-gles` en argv tiene prioridad, comprobado el
+  18-dic).
+- **Build/verificación**: `LAC.exe` recompilado con `soporte_vulkan/build_launcher.cmd`:
+  174.592 B SHA1 `08710815af2b777b0a75159b98dd57ac40c89c13`
+  (`logs/build_launcher_gles.log`); copiado a `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`. Stub `LACGame.exe` con `GetCommandLineW`
+  (`logs/launcher_test`, eliminado después): 12 casos OK (GLES por defecto sin T21; config
+  Vulkan con T21; `gameArgs` + `LAC_GAME_ARGS`; `-force-vulkan`/`-force-d3d11` de usuario;
+  `d3d12`; valor inválido → GLES; `LAC_GRAPHICS_API=vulkan`/`auto`;
+  `LAC_NO_VK_SAFE_ARGS=1`; `-console`). Sin rebuild de Rust/glue: no se tocó
+  `pc_input.cpp`, `GameAssembly.dll` (SHA1 `4c35bd3e68dce52f8de26ab80a389b6aed703d0c`),
+  `lac_windowing.dll` (SHA1 `797cbde02eab08ab10d969e2544e579e28ca1615`) ni `UnityPlayer.dll`
+  (SHA1 `0b2f733133a8fbb9f5cd0a5a6454c487f03c31ff`, timeout 2000 ms mantenido como red).
+- **Entrega**: `dist/LosAngelesCrimes-PC/` limpiado de `userdata/`, `unityrecomp_recomp.log`
+  y `unityrecomp_stderr.log`; `dist/LosAngelesCrimes-PC.zip` regenerado: 1.023.006.247 B,
+  689 entradas, SHA1 `983d4e9ede8a804642405dcc79b31368a64abeba`, SHA256
+  `e1917073573ef0a30d6923e65cfc2323b8c0f25cf57cdc9e1b4451ae2f480d6c`; `unzip -tq` sin
+  errores (`logs/zip_t22.log`, `logs/unzip_t22.log`); `LAC.exe` en el ZIP SHA1
+  `08710815af2b777b0a75159b98dd57ac40c89c13`, `PCSettings.json` SHA1
+  `6de73f05261e62368040d6bfb8813d58d5767fb2`. **Sin prueba en vivo.**
+- **Instrucciones de prueba para el usuario**:
+  1. Cerrar OBS, TikTok LIVE, RTSS y overlays; descomprimir/usar solo el ZIP nuevo
+     (`dist\LosAngelesCrimes-PC\LAC.exe` junto al resto de archivos).
+  2. `LAC.exe -console`: confirmar `[estado] Renderizador gráfico solicitado: OpenGL ES 3
+     (WGL)` y que `[estado] Línea de lanzamiento: ...` incluye `-force-gles` y **no** los
+     flags Vulkan.
+  3. Jugar partida normal (menú → mapa, mapa de las rampas, vehículos): debe renderizar sin
+     Vulkan; en `Player.log` (`%USERPROFILE%\AppData\LocalLow\Unknown Vendor\Unknown Unity
+     Application\Player.log`) deben aparecer `Forcing GfxDevice: OpenGL ES 3` y `OPENGL LOG:
+     Creating OpenGL ES 3.2 graphics device ...`. Anotar FPS/RAM y cualquier fallo visual.
+  4. Si GLES vuelve a abortar antes de renderizar (`0xC0000409`, sin
+     `InitializeOrResetSwapChain`), volver a Vulkan sin tocar código: `"graphicsApi":
+     "vulkan"` en `PCSettings.json` (o `set LAC_GRAPHICS_API=vulkan`); entonces el
+     lanzador añade `-force-vulkan` + flags T21. Enviar `Player.log`,
+     `unityrecomp_recomp.log`, `unityrecomp_stderr.log`, `Crash_*` y la línea de
+     lanzamiento. Opcional con GLES: `"gameArgs": "-force-desktop-glcontext"` en
+     `PCSettings.json`.
+  Detalle en `docs/PATCHES.md` §32 y `docs/BITACORA.md` sesión 15.

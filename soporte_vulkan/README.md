@@ -10,10 +10,12 @@ hardware utilizable, sin cambiar el backend en equipos que sí la tienen.
   variable) y arranca `LACGame.exe` con el mismo directorio de trabajo y
   argumentos. Compilar con `build_launcher.cmd` (MSYS2 UCRT64, icono `LAC.ico`).
   Con `-console` muestra los logs del juego y del port en tiempo real (ver más abajo).
-  Desde T21 añade siempre a la línea de comandos del hijo los flags Vulkan
+  Desde T21 añade a la línea de comandos del hijo los flags Vulkan
   `-vulkan-disable-secondary-commandbuffers` y
-  `-disable-vulkan-command-buffer-recycling` (ver más abajo); se pueden ampliar
-  con `"gameArgs"` en `PCSettings.json` o la variable `LAC_GAME_ARGS`.
+  `-disable-vulkan-command-buffer-recycling` cuando la API elegida es `vulkan`/`auto`
+  (ver más abajo); se pueden ampliar con `"gameArgs"` en `PCSettings.json` o la
+  variable `LAC_GAME_ARGS`. Desde T22 el lanzador elige el renderizador con
+  `graphicsApi` y por defecto pide GLES (`-force-gles`), es decir, **sin Vulkan**.
 - `LAC.ico`: icono extraído del `LAC.exe` original con `make_ico_from_exe.py`.
 - `patch_unityplayer.py`: cambia la tabla de preferencia de tipos de
   dispositivo Vulkan de `UnityPlayer.dll` (Unity 6000.3.18f1, offset
@@ -40,7 +42,9 @@ En `dist/LosAngelesCrimes-PC/`:
 - `LAC.exe` = lanzador compilado.
 - `LACGame.exe` = stub original de Unity renombrado (`WindowsPlayer.exe`).
 - `LACGame_Data/` = antigua `LAC_Data` renombrada (Unity exige
-  `<exe>_Data`); su `boot.config` incluye `force-vulkan=1`.
+  `<exe>_Data`); su `boot.config` incluye `force-vulkan=1` (el lanzador pasa
+  `-force-gles` por `argv` por defecto, que tiene prioridad; para arrancar
+  `LACGame.exe` directo seguirá usando Vulkan).
 - `UnityPlayer.dll` parcheado con `patch_unityplayer.py` (tabla Vulkan y
   timeout de presentación de 2000 ms).
 - `lac_windowing.dll`: host de ventana en Rust (`UnityRecomp/recomp/windowing_rs`),
@@ -79,11 +83,43 @@ consola es una ventana nueva creada por el lanzador, al terminar el juego espera
 a pulsar Enter; si se ejecutó desde una consola existente, termina y devuelve el
 control.
 
+## Renderizador gráfico (`graphicsApi`, T22)
+
+El renderizado real sigue en `UnityPlayer.dll` + driver gráfico; el lanzador elige
+la API que pide al reproductor Unity. El valor por defecto es **GLES (sin Vulkan)**:
+
+- `"graphicsApi": "gles"` (o `LAC_GRAPHICS_API=gles`): añade `-force-gles`
+  (OpenGL ES 3 sobre WGL/`opengl32.dll`). Es la única API no Vulkan con shaders
+  compilados en el juego (variante `GLES3Plus`). **No** añade los flags Vulkan de
+  T21. `PCSettings.json` de la build distribuible ya lo trae puesto.
+- `"vulkan"`: añade `-force-vulkan` y los flags Vulkan de T21 (comportamiento
+  T21). Útil para volver a Vulkan sin cambiar `boot.config`.
+- `"auto"`: no fuerza API (manda `boot.config`, que en la build distribuible tiene
+  `force-vulkan=1`); añade los flags T21.
+- `"d3d11"`, `"d3d12"`, `"glcore"`: **experimentales**. Añaden el flag de API y
+  `-force-gfx-without-build`; el player no trae esos dispositivos compilados y los
+  datos del juego no tienen shaders D3D11/D3D12/GL Core, así que probablemente no
+  rendericen. Se exponen solo para pruebas.
+
+También se puede pasar el flag directamente a `LAC.exe` (`-force-gles`,
+`-force-vulkan`, `-force-d3d11`, `-force-d3d12`, `-force-glcore`): en ese caso el
+lanzador no añade otro flag de API (los flags T21 se añaden solo si es Vulkan).
+El `-force-gles` de `argv` tiene prioridad sobre `force-vulkan=1` de `boot.config`.
+En `-console` se muestra `[estado] Renderizador gráfico solicitado: ...`.
+
+Antecedente: una prueba antigua de `-force-gles` (18-dic, build anterior a
+`force-gfx-direct=1` y al host Rust) creó el contexto GLES 3.2 sobre Intel HD 620,
+pasó física/input y abortó a los 1,3 s con código `3221226356` (`0xC0000409`)
+antes de `InitializeOrResetSwapChain`, sin dump. Si eso volviera a pasar con el
+build actual, cambiar `"graphicsApi"` a `"vulkan"` en `PCSettings.json` (o
+`set LAC_GRAPHICS_API=vulkan`) restaura Vulkan con T21 sin recompilar.
+
 ## Flags Vulkan de estabilidad (T21)
 
 Unity 6000.3.18f1 solo consulta estas opciones en el `argv` global del proceso
 (`UnityPlayer.dll` RVA `0x180683030`), **no** en `boot.config`; por eso las añade
-`LAC.exe` al lanzar `LACGame.exe`:
+`LAC.exe` al lanzar `LACGame.exe` cuando la API es Vulkan/auto (con GLES no se
+añaden):
 
 - `-vulkan-disable-secondary-commandbuffers`: Unity deja de grabar en command
   buffers secundarios y no llama a `vkCmdExecuteCommands`. Evita el crash del
@@ -109,7 +145,9 @@ Opciones de prueba sin recompilar:
 - Con `-console`, la primera línea `[estado] Línea de lanzamiento: ...` muestra la
   línea de comandos exacta con la que se inició `LACGame.exe`.
 
-Los flags son reversibles: si algún caso empeorara, `LAC_NO_VK_SAFE_ARGS=1`
+Por defecto se pide GLES (`"graphicsApi": "gles"` en `PCSettings.json`, sin Vulkan);
+para volver a Vulkan, cambiar esa clave a `"vulkan"` o lanzar con `LAC_GRAPHICS_API=vulkan`.
+Los flags de T21 son reversibles: si algún caso empeorara, `LAC_NO_VK_SAFE_ARGS=1`
 restaura el comportamiento anterior sin tocar el ZIP. `UnityPlayer.dll` mantiene
 el timeout de presentación de 2000 ms como red de seguridad contra el cuelgue
 infinito de `vkWaitForFences`.
