@@ -118,6 +118,7 @@ extern "system" {
         lParam: LPARAM,
     ) -> LRESULT;
     fn DefWindowProcW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> LRESULT;
+    fn PostQuitMessage(nExitCode: i32);
     fn GetClientRect(hWnd: HWND, lpRect: *mut RECT) -> BOOL;
     fn GetWindowRect(hWnd: HWND, lpRect: *mut RECT) -> BOOL;
     fn SetWindowPos(
@@ -139,6 +140,9 @@ extern "system" {
         dwExStyle: DWORD,
     ) -> BOOL;
     fn GetWindowPlacement(hWnd: HWND, lpwndpl: *mut WINDOWPLACEMENT) -> BOOL;
+    fn GetTickCount64() -> u64;
+    fn SetWindowPlacement(hWnd: HWND, lpwndpl: *const WINDOWPLACEMENT) -> BOOL;
+    fn SetForegroundWindow(hWnd: HWND) -> BOOL;
     fn PostMessageW(hWnd: HWND, Msg: UINT, wParam: WPARAM, lParam: LPARAM) -> BOOL;
 }
 
@@ -177,6 +181,10 @@ const HWND_TOPMOST: HWND = -1;
 const HWND_NOTOPMOST: HWND = -2;
 
 const SW_MAXIMIZE: i32 = 3;
+const SW_SHOWNORMAL: u32 = 1;
+const SW_SHOWMAXIMIZED: u32 = 3;
+const SW_RESTORE: i32 = 9;
+const WPF_RESTORETOMAXIMIZED: u32 = 0x0002;
 
 const MONITOR_DEFAULTTONEAREST: DWORD = 2;
 
@@ -184,8 +192,10 @@ const WM_GETMINMAXINFO: UINT = 0x0024;
 const WM_WINDOWPOSCHANGING: UINT = 0x0046;
 const WM_WINDOWPOSCHANGED: UINT = 0x0047;
 const WM_MOVE: UINT = 0x0003;
+const WM_DESTROY: UINT = 0x0002;
 const WM_SIZE: UINT = 0x0005;
 const WM_CLOSE: UINT = 0x0010;
+const WM_SHOWWINDOW: UINT = 0x0018;
 const WM_ACTIVATE: UINT = 0x0006;
 const WM_NCDESTROY: UINT = 0x0082;
 const WM_NCHITTEST: UINT = 0x0084;
@@ -246,6 +256,17 @@ fn log(msg: &str) {
     if p != 0 {
         let f: unsafe extern "C" fn(*const u8, usize) = unsafe { std::mem::transmute(p) };
         unsafe { f(msg.as_ptr(), msg.len()) };
+    }
+}
+
+fn trace_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LAC_WINDOW_TRACE").is_some())
+}
+
+fn trace(msg: &str) {
+    if trace_enabled() {
+        log(msg);
     }
 }
 
@@ -316,6 +337,56 @@ static SAVED_T: AtomicI32 = AtomicI32::new(0);
 static SAVED_R: AtomicI32 = AtomicI32::new(0);
 static SAVED_B: AtomicI32 = AtomicI32::new(0);
 
+// User-visible maximize state. Unity's native SetResolution applies its own
+// window placement asynchronously (it strips WS_MAXIMIZE and shrinks the
+// window back to a normal rect a few frames after the call), so a maximize
+// has to be re-applied once the engine sync settles.
+static WANT_ZOOMED: AtomicBool = AtomicBool::new(false);
+static ZOOM_L: AtomicI32 = AtomicI32::new(0);
+static ZOOM_T: AtomicI32 = AtomicI32::new(0);
+static ZOOM_R: AtomicI32 = AtomicI32::new(0);
+static ZOOM_B: AtomicI32 = AtomicI32::new(0);
+static ZOOM_HOLD_UNTIL: AtomicI64 = AtomicI64::new(-1000);
+static ZOOM_STABLE_SIZE: AtomicI64 = AtomicI64::new(-1);
+static ZOOM_STABLE_FRAMES: AtomicI64 = AtomicI64::new(0);
+static RESTORING: AtomicBool = AtomicBool::new(false);
+
+// Optional frame pacing report (LAC_FPS_LOG=1): host tick() runs once per
+// rendered frame, so its cadence is the game's real FPS.
+static FPS_LAST_MS: AtomicI64 = AtomicI64::new(-1);
+static FPS_FRAMES: AtomicI64 = AtomicI64::new(0);
+static FPS_TIME_MS: AtomicI64 = AtomicI64::new(0);
+
+fn fps_log_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LAC_FPS_LOG").is_some())
+}
+
+fn track_fps() {
+    if !fps_log_enabled() {
+        return;
+    }
+    let now = unsafe { GetTickCount64() } as i64;
+    let last = FPS_LAST_MS.swap(now, SeqCst);
+    if last < 0 || now < last {
+        return;
+    }
+    let dt = now - last;
+    let n = FPS_FRAMES.fetch_add(1, SeqCst) + 1;
+    let total = FPS_TIME_MS.fetch_add(dt, SeqCst) + dt;
+    if n >= 120 {
+        FPS_FRAMES.store(0, SeqCst);
+        FPS_TIME_MS.store(0, SeqCst);
+        log(&format!(
+            "fps: {:.1} ({} frames in {} ms, avg {:.1} ms)",
+            120000.0 / total.max(1) as f64,
+            n,
+            total,
+            total as f64 / n as f64
+        ));
+    }
+}
+
 thread_local! {
     /// Re-entrancy depth of our subclass procedure on this thread. When a
     /// message arrives while we are already inside `CallWindowProcW(original
@@ -378,10 +449,141 @@ fn send_sync(hwnd: HWND, force: bool) {
         "sync engine to client {}x{} (engine {}x{}, fullscreen={})",
         cw, ch, ew, eh, fs
     ));
+    // Unity's native SetResolution re-applies its own windowed placement
+    // (non-resizable style, unmaximizes the window). Remember a native
+    // maximize so we can put the window back right after the engine resize.
+    let was_zoomed = unsafe { IsZoomed(hwnd) != 0 };
+    let mut saved_wp = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as UINT,
+        ..Default::default()
+    };
+    let have_wp = was_zoomed && unsafe { GetWindowPlacement(hwnd, &mut saved_wp) } != 0;
+    if have_wp {
+        ZOOM_L.store(saved_wp.rcNormalPosition.left, SeqCst);
+        ZOOM_T.store(saved_wp.rcNormalPosition.top, SeqCst);
+        ZOOM_R.store(saved_wp.rcNormalPosition.right, SeqCst);
+        ZOOM_B.store(saved_wp.rcNormalPosition.bottom, SeqCst);
+        WANT_ZOOMED.store(true, SeqCst);
+    }
+    // Give Unity a few frames to apply its own (asynchronous) placement
+    // before maybe_rezoom() puts a maximized window back.
+    ZOOM_HOLD_UNTIL.store(FRAME.load(SeqCst) + 4, SeqCst);
+    ZOOM_STABLE_SIZE.store(-1, SeqCst);
+    ZOOM_STABLE_FRAMES.store(0, SeqCst);
     // Always Windowed (3): fullscreen is emulated by the window style/rect,
     // so the game cannot leave the window in a broken exclusive mode.
     if !call_set_resolution(cw, ch, 3) {
         log("set_resolution callback missing");
+    }
+    if trace_enabled() {
+        let mut cr = RECT::default();
+        unsafe { GetClientRect(hwnd, &mut cr) };
+        trace(&format!(
+            "sync post-set: was_zoomed={} zoomed={} iconic={} style=0x{:x} client={}x{}",
+            was_zoomed,
+            unsafe { IsZoomed(hwnd) },
+            unsafe { IsIconic(hwnd) },
+            unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 },
+            cr.right - cr.left,
+            cr.bottom - cr.top
+        ));
+    }
+}
+
+fn save_normal_placement(hwnd: HWND) {
+    let mut wp = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as UINT,
+        ..Default::default()
+    };
+    if unsafe { GetWindowPlacement(hwnd, &mut wp) } != 0 {
+        ZOOM_L.store(wp.rcNormalPosition.left, SeqCst);
+        ZOOM_T.store(wp.rcNormalPosition.top, SeqCst);
+        ZOOM_R.store(wp.rcNormalPosition.right, SeqCst);
+        ZOOM_B.store(wp.rcNormalPosition.bottom, SeqCst);
+    }
+}
+
+/// Re-apply a maximize that Unity's deferred SetResolution undid. Runs from
+/// tick() (outside any window procedure) once the client size and the engine
+/// size have both settled, so the restore cannot trigger another engine sync.
+fn maybe_rezoom(hwnd: HWND) {
+    if !WANT_ZOOMED.load(SeqCst)
+        || FULLSCREEN.load(SeqCst)
+        || MINIMIZED.load(SeqCst)
+        || IN_SIZING.load(SeqCst)
+    {
+        ZOOM_STABLE_FRAMES.store(0, SeqCst);
+        ZOOM_STABLE_SIZE.store(-1, SeqCst);
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 {
+            ZOOM_STABLE_FRAMES.store(0, SeqCst);
+            ZOOM_STABLE_SIZE.store(-1, SeqCst);
+            return;
+        }
+        let frame = FRAME.load(SeqCst);
+        if frame < ZOOM_HOLD_UNTIL.load(SeqCst) {
+            return;
+        }
+        let mut c = RECT::default();
+        if GetClientRect(hwnd, &mut c) == 0 {
+            return;
+        }
+        let cw = c.right - c.left;
+        let ch = c.bottom - c.top;
+        let packed = ((cw as i64) << 32) | (ch as i64 & 0xffff_ffff);
+        if packed == ZOOM_STABLE_SIZE.load(SeqCst) {
+            ZOOM_STABLE_FRAMES.fetch_add(1, SeqCst);
+        } else {
+            ZOOM_STABLE_SIZE.store(packed, SeqCst);
+            ZOOM_STABLE_FRAMES.store(0, SeqCst);
+            return;
+        }
+        // Wait for both the window and the engine to stop changing size.
+        if ZOOM_STABLE_FRAMES.load(SeqCst) < 3
+            || ENGINE_W.load(SeqCst) != cw
+            || ENGINE_H.load(SeqCst) != ch
+        {
+            return;
+        }
+        let l = ZOOM_L.load(SeqCst);
+        let t = ZOOM_T.load(SeqCst);
+        let r = ZOOM_R.load(SeqCst);
+        let b = ZOOM_B.load(SeqCst);
+        if r - l < 200 || b - t < 150 {
+            return;
+        }
+        let wp = WINDOWPLACEMENT {
+            length: std::mem::size_of::<WINDOWPLACEMENT>() as UINT,
+            flags: 0,
+            showCmd: SW_SHOWMAXIMIZED,
+            ptMinPosition: POINT::default(),
+            ptMaxPosition: POINT::default(),
+            rcNormalPosition: RECT {
+                left: l,
+                top: t,
+                right: r,
+                bottom: b,
+            },
+        };
+        RESTORING.store(true, SeqCst);
+        let ok = SetWindowPlacement(hwnd, &wp);
+        RESTORING.store(false, SeqCst);
+        log(&format!(
+            "window re-maximized after engine sync: ok={} zoomed={} client={}x{} normal=({},{} {}x{})",
+            ok,
+            IsZoomed(hwnd),
+            cw,
+            ch,
+            l,
+            t,
+            r - l,
+            b - t
+        ));
+        ZOOM_HOLD_UNTIL.store(frame + 20, SeqCst);
+        ZOOM_STABLE_FRAMES.store(0, SeqCst);
+        ZOOM_STABLE_SIZE.store(-1, SeqCst);
     }
 }
 
@@ -403,6 +605,14 @@ fn clamp_minmax(hwnd: HWND, lparam: LPARAM) {
 
 fn note_size(wparam: WPARAM, lparam: LPARAM) {
     let kind = (wparam & 0xFFFF) as u32;
+    if trace_enabled() {
+        trace(&format!(
+            "note_size kind={} client={}x{}",
+            kind,
+            (lparam & 0xFFFF) as i32,
+            ((lparam >> 16) & 0xFFFF) as i32
+        ));
+    }
     if kind == SIZE_MINIMIZED {
         let was = MINIMIZED.swap(true, SeqCst);
         if !was {
@@ -536,6 +746,30 @@ unsafe extern "system" fn wndproc(
 ) -> LRESULT {
     DEPTH.with(|d| {
         let nested = d.get() > 0;
+        if trace_enabled()
+            && matches!(
+                msg,
+                WM_SYSCOMMAND
+                    | WM_SIZE
+                    | WM_SHOWWINDOW
+                    | WM_ACTIVATE
+                    | WM_CLOSE
+                    | WM_DESTROY
+                    | WM_NCDESTROY
+                    | WM_WINDOWPOSCHANGED
+            )
+        {
+            trace(&format!(
+                "trace msg 0x{:x} wp 0x{:x} lp 0x{:x} nested={} depth={} iconic={} zoomed={}",
+                msg,
+                wparam,
+                lparam,
+                nested,
+                d.get(),
+                IsIconic(hwnd),
+                IsZoomed(hwnd)
+            ));
+        }
         d.set(d.get() + 1);
         let result = handle_message(hwnd, msg, wparam, lparam, nested);
         d.set(d.get() - 1);
@@ -566,6 +800,19 @@ unsafe fn handle_message(
                 note_size(wparam, lparam);
                 0
             }
+            WM_DESTROY => {
+                // Unity destroys its main window from inside WM_CLOSE; the
+                // resulting WM_DESTROY/WM_NCDESTROY arrive re-entrantly here
+                // and never reach Unity's own WndProc. Post WM_QUIT so the
+                // player's message loop (PeekMessageW + WM_QUIT check) can
+                // finish its shutdown and exit instead of spinning forever.
+                let r = DefWindowProcW(hwnd, msg, wparam, lparam);
+                if HWND.load(SeqCst) == hwnd {
+                    trace("nested WM_DESTROY -> PostQuitMessage(0)");
+                    PostQuitMessage(0);
+                }
+                r
+            }
             WM_SYSCOMMAND | WM_CLOSE => {
                 // Caption buttons (minimize/maximize/close) and Alt+F4 are
                 // carried out by DefWindowProcW with a *nested* WM_SYSCOMMAND
@@ -585,18 +832,12 @@ unsafe fn handle_message(
                 PostMessageW(hwnd, msg, wparam, lparam);
                 0
             }
-            WM_WINDOWPOSCHANGING
-            | WM_WINDOWPOSCHANGED
-            | WM_MOVE
-            | WM_NCHITTEST
-            | WM_NCCALCSIZE
-            | WM_NCACTIVATE
-            | WM_NCPAINT
-            | WM_ERASEBKGND
-            | WM_PAINT
-            | WM_SETCURSOR
-            | WM_SYNCPAINT => DefWindowProcW(hwnd, msg, wparam, lparam),
-            _ => 0,
+            // Everything else (window pos/paint/activation/focus/IME
+            // notifications) must reach DefWindowProcW. When we call
+            // ShowWindow/SetWindowPlacement from inside a WM_SYSCOMMAND
+            // handler, Windows sends these re-entrantly and a zero answer
+            // makes the restore a silent no-op.
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         };
     }
 
@@ -613,11 +854,37 @@ unsafe fn handle_message(
         WM_EXITSIZEMOVE => {
             IN_SIZING.store(false, SeqCst);
             if !FULLSCREEN.load(SeqCst) {
+                // Dragging a maximized window off the title bar / resizing it
+                // is a user restore: stop re-applying the maximize.
+                if WANT_ZOOMED.load(SeqCst)
+                    && unsafe { IsZoomed(hwnd) } == 0
+                    && FRAME.load(SeqCst) > ZOOM_HOLD_UNTIL.load(SeqCst)
+                {
+                    WANT_ZOOMED.store(false, SeqCst);
+                }
                 request_sync();
             }
             0
         }
         WM_SIZE => {
+            let kind = (wparam & 0xFFFF) as u32;
+            if kind == SIZE_MAXIMIZED {
+                if !RESTORING.load(SeqCst) {
+                    save_normal_placement(hwnd);
+                    WANT_ZOOMED.store(true, SeqCst);
+                }
+            } else if kind == SIZE_RESTORED {
+                // User-driven unmaximize (or drag restore); Unity's own
+                // deferred SetResolution unmaximize arrives nested and never
+                // reaches this path.
+                if WANT_ZOOMED.load(SeqCst)
+                    && !RESTORING.load(SeqCst)
+                    && FRAME.load(SeqCst) > ZOOM_HOLD_UNTIL.load(SeqCst)
+                    && unsafe { IsZoomed(hwnd) } == 0
+                {
+                    WANT_ZOOMED.store(false, SeqCst);
+                }
+            }
             note_size(wparam, lparam);
             DefWindowProcW(hwnd, msg, wparam, lparam)
         }
@@ -660,20 +927,46 @@ unsafe fn handle_message(
         WM_WINDOWPOSCHANGED | WM_MOVE => DefWindowProcW(hwnd, msg, wparam, lparam),
         WM_SYSCOMMAND => {
             let cmd = (wparam & 0xFFF0) as u32;
+            trace(&format!("top WM_SYSCOMMAND cmd 0x{:x}", cmd));
             if cmd == SC_CLOSE {
                 // Let Unity run its normal quit path.
                 return CallWindowProcW(orig, hwnd, msg, wparam, lparam);
             }
-            if cmd == SC_MINIMIZE || cmd == SC_MAXIMIZE || cmd == SC_RESTORE {
-                // Native minimize / maximize / restore. The resulting nested
-                // WM_SIZE is tracked by note_size(), which schedules one
-                // deferred SetResolution (except while minimized).
+            if cmd == SC_MINIMIZE {
+                // Keep WANT_ZOOMED: restoring a minimized maximized window
+                // must come back maximized.
+                trace(&format!("top WM_SYSCOMMAND 0x{:x} -> DefWindowProcW", cmd));
                 return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            if cmd == SC_MAXIMIZE {
+                if unsafe { IsZoomed(hwnd) } == 0 {
+                    save_normal_placement(hwnd);
+                }
+                WANT_ZOOMED.store(true, SeqCst);
+                trace(&format!("top WM_SYSCOMMAND 0x{:x} -> DefWindowProcW", cmd));
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            if cmd == SC_RESTORE {
+                if unsafe { IsIconic(hwnd) } == 0 {
+                    // Restore button / Win+Down: the user wants a normal window.
+                    WANT_ZOOMED.store(false, SeqCst);
+                }
+                // Restoring from the taskbar while iconic keeps WANT_ZOOMED
+                // and restore_window() honours WPF_RESTORETOMAXIMIZED.
+                trace("top WM_SYSCOMMAND 0xf120 -> restore placement");
+                restore_window(hwnd);
+                return 0;
             }
             CallWindowProcW(orig, hwnd, msg, wparam, lparam)
         }
         WM_NCLBUTTONDBLCLK => {
             if wparam as i32 == HTCAPTION {
+                if unsafe { IsZoomed(hwnd) } != 0 {
+                    WANT_ZOOMED.store(false, SeqCst);
+                } else {
+                    save_normal_placement(hwnd);
+                    WANT_ZOOMED.store(true, SeqCst);
+                }
                 return DefWindowProcW(hwnd, msg, wparam, lparam);
             }
             CallWindowProcW(orig, hwnd, msg, wparam, lparam)
@@ -698,10 +991,34 @@ unsafe fn handle_message(
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING,
                 );
+            } else if MINIMIZED.load(SeqCst) || IsIconic(hwnd) != 0 {
+                // Unity's WndProc reacts to activation of a minimized window
+                // by re-applying its own 640x480 windowed placement and even
+                // minimizing it again during a taskbar restore. Do not let it
+                // see activation while iconic/restoring.
+                trace("WM_ACTIVATE while minimized -> DefWindowProcW");
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
             }
             CallWindowProcW(orig, hwnd, msg, wparam, lparam)
         }
+        WM_CLOSE => {
+            trace("top WM_CLOSE -> orig");
+            let r = CallWindowProcW(orig, hwnd, msg, wparam, lparam);
+            trace(&format!("top WM_CLOSE orig returned {}", r));
+            r
+        }
+        WM_DESTROY => {
+            trace("top WM_DESTROY -> orig");
+            let r = CallWindowProcW(orig, hwnd, msg, wparam, lparam);
+            if HWND.load(SeqCst) == hwnd {
+                trace("top WM_DESTROY -> PostQuitMessage(0)");
+                PostQuitMessage(0);
+            }
+            trace(&format!("top WM_DESTROY orig returned {}", r));
+            r
+        }
         WM_NCDESTROY => {
+            trace("top WM_NCDESTROY -> orig");
             let r = CallWindowProcW(orig, hwnd, msg, wparam, lparam);
             if HWND.load(SeqCst) == hwnd {
                 HWND.store(0, SeqCst);
@@ -717,6 +1034,69 @@ unsafe fn handle_message(
 // ---------------------------------------------------------------------------
 // Fullscreen (borderless, covers title bar + taskbar), maximize/restore
 // ---------------------------------------------------------------------------
+
+/// Restore/unmaximize the window from a `WM_SYSCOMMAND` handler. During a
+/// cross-thread taskbar restore, ShowWindow(SW_RESTORE) is a no-op here;
+/// SetWindowPlacement restores reliably and remembers a prior maximize.
+unsafe fn restore_window(hwnd: HWND) {
+    let mut wp = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as UINT,
+        ..Default::default()
+    };
+    if GetWindowPlacement(hwnd, &mut wp) != 0 {
+        let iconic = IsIconic(hwnd) != 0;
+        if iconic {
+            let to_max = (wp.flags & WPF_RESTORETOMAXIMIZED) != 0 || WANT_ZOOMED.load(SeqCst);
+            wp.showCmd = if to_max {
+                SW_SHOWMAXIMIZED
+            } else {
+                SW_SHOWNORMAL
+            };
+            if to_max {
+                let (l, t, r, b) = (
+                    ZOOM_L.load(SeqCst),
+                    ZOOM_T.load(SeqCst),
+                    ZOOM_R.load(SeqCst),
+                    ZOOM_B.load(SeqCst),
+                );
+                if r - l >= 200 && b - t >= 150 {
+                    wp.rcNormalPosition = RECT {
+                        left: l,
+                        top: t,
+                        right: r,
+                        bottom: b,
+                    };
+                }
+            }
+        } else {
+            wp.showCmd = SW_SHOWNORMAL;
+        }
+        wp.flags = 0;
+        let prev_cmd = wp.showCmd;
+        let prev_restoring = RESTORING.swap(true, SeqCst);
+        let ok = SetWindowPlacement(hwnd, &wp);
+        RESTORING.store(prev_restoring, SeqCst);
+        log(&format!(
+            "restore: showCmd={} flags=0x{:x} normal=({},{} {}x{}) SetWindowPlacement={} iconic={} zoomed={}",
+            prev_cmd,
+            wp.flags,
+            wp.rcNormalPosition.left,
+            wp.rcNormalPosition.top,
+            wp.rcNormalPosition.right - wp.rcNormalPosition.left,
+            wp.rcNormalPosition.bottom - wp.rcNormalPosition.top,
+            ok,
+            IsIconic(hwnd),
+            IsZoomed(hwnd)
+        ));
+        if ok == 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+    } else {
+        log("restore: GetWindowPlacement failed");
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+    SetForegroundWindow(hwnd);
+}
 
 fn enter_fullscreen(hwnd: HWND) {
     if FULLSCREEN.load(SeqCst) {
@@ -948,6 +1328,7 @@ pub extern "C" fn lac_window_start(width: i32, height: i32, fullscreen: i32) {
 #[no_mangle]
 pub extern "C" fn lac_window_tick() {
     FRAME.fetch_add(1, SeqCst);
+    track_fps();
     if !STARTED.load(SeqCst) {
         return;
     }
@@ -967,6 +1348,7 @@ pub extern "C" fn lac_window_tick() {
         apply_initial(hwnd);
     }
     send_sync(hwnd, false);
+    maybe_rezoom(hwnd);
 }
 
 #[no_mangle]

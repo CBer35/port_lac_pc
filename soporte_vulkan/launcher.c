@@ -1097,6 +1097,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
     BOOL ok = CreateProcessW(game, cmd, NULL, NULL, FALSE, flags, NULL, exe, &si, &pi);
     if (ok)
     {
+        // Prioridad High (salvo LAC_NO_HIGH_PRIORITY=1): reduce caídas de FPS
+        // cuando hay otros procesos en segundo plano (medido +1,6 fps en
+        // GLES/Mesa-D3D12 en la Intel HD 620).
+        if (!EnvIsTrue(L"LAC_NO_HIGH_PRIORITY"))
+            SetPriorityClass(pi.hProcess, HIGH_PRIORITY_CLASS);
         if (consoleMode)
         {
             ConsoleStatus(L"Juego iniciado (PID %lu).", (unsigned long)pi.dwProcessId);

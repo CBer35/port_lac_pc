@@ -1358,3 +1358,109 @@ Notas de invocación:
   falla. `PCSettings.json` sigue `gles`/`auto`. **Sin ZIP** (regla vigente).
 - Detalle en `docs/PATCHES.md` §35, `docs/TODO_BUGS_2026-12-19.md` T25 y
   `docs/BITACORA.md` sesión 18. Repo `port_lac_pc_repo` sincronizado.
+
+## 4s. Estado actual (sesión 19, 2026-12-21: T26 ventana minimizar/restaurar/maximizar/cerrar y rendimiento GLES vs Vulkan)
+
+- **Reporte del usuario**: al minimizar y pulsar el icono de la barra de
+  tareas la ventana no volvía a abrir; maximizar no estaba disponible; el
+  cierre con X también fallaba. Además: GLES/Mesa-D3D12 iba a 28–30 fps en su
+  partida, mientras que Vulkan le iba a 60 estables pero con crashes «de la
+  nada»; pidió optimizar la build y mejorar mucho el rendimiento sin crashes,
+  usando su PC para verificar minimizar/maximizar/cerrar.
+- **T26 ventana** (`UnityRecomp/recomp/windowing_rs/src/lib.rs`):
+  - Rama `nested` de `handle_message()`: el default pasó de `_ => 0` a
+    `_ => DefWindowProcW(hwnd, msg, wparam, lparam)`. Se conservan los casos
+    explícitos: `WM_GETMINMAXINFO` (clamp mínimo 640×480),
+    `WM_SIZE` (`note_size`) y `WM_SYSCOMMAND | WM_CLOSE` (diferidos con
+    `PostMessageW` a profundidad 0). Esto arregla la restauración desde la
+    barra de tareas y los mensajes reentrantes que antes se perdían.
+  - Maximizar: `SetResolution_Injected` de Unity aplica un placement diferido
+    que quita `WS_MAXIMIZE`, redimensiona y deja el estilo en `0x14ca0000`.
+    Nuevos `WANT_ZOOMED`, rect normal `ZOOM_L/T/R/B`, `ZOOM_HOLD_UNTIL`,
+    `ZOOM_STABLE_SIZE/FRAMES` y `RESTORING`; `save_normal_placement()` en
+    `SC_MAXIMIZE`, `WM_NCLBUTTONDBLCLK(HTCAPTION)` y
+    `WM_SIZE(SIZE_MAXIMIZED)`; `send_sync()` guarda el rect si estaba
+    maximizada y marca `ZOOM_HOLD_UNTIL = frame + 4`; `maybe_rezoom()` (en
+    `lac_window_tick()`, fuera del WndProc) reaplica
+    `SetWindowPlacement(SW_SHOWMAXIMIZED)` con el rect normal cuando cliente y
+    motor llevan 3 frames estables; `restore_window()` usa
+    `WPF_RESTORETOMAXIMIZED || WANT_ZOOMED` y rect `ZOOM`; limpieza de
+    `WANT_ZOOMED` en `SC_RESTORE` no-iconic, doble clic sobre maximizada,
+    `WM_SIZE(SIZE_RESTORED)` y `WM_EXITSIZEMOVE`.
+  - Cierre con X: la ventana se destruía pero el proceso quedaba colgado (el
+    `WM_DESTROY` reentrante no llegaba al bucle de Unity). Ahora la rama
+    `nested` de `WM_DESTROY` y la de nivel superior llaman a
+    `PostQuitMessage(0)` (import de `user32`), con ramas explícitas
+    `WM_CLOSE`/`WM_DESTROY`/`WM_NCDESTROY` en nivel superior (`WM_NCDESTROY`
+    limpia `HWND`/`ORIG_PROC`/`SUBCLASSED`). El proceso sale en ~2–4 s.
+  - Trazas solo con `LAC_WINDOW_TRACE=1`; log de FPS con `LAC_FPS_LOG=1`
+    (`window host: fps: N (120 frames in X ms, avg Y ms)` cada 120 frames en
+    `unityrecomp_recomp.log`).
+  - `lac_windowing.dll` 130.560 B SHA1
+    `5805bc8bb153671789b49ef6fc3f71f4bce00a45`, en
+    `windowing_rs/target/release/`, `dist/LosAngelesCrimes-PC/` y (al cierre)
+    `UnityRecomp/run/LAC/`. No se recompiló `GameAssembly.dll` ni se tocó
+    `UnityPlayer.dll`/`opengl32.dll`.
+- **Validación en vivo (clics reales `win_live.exe`, DPI-aware, ventana normal
+  en (311,156) 1298x767)**:
+  - maximizar (1510,171) → `zoomed=1`, rect (-9,-9) 1938x1048, cliente
+    1920x1001, estilo `0x15cf0000`; restaurar (1832,15) → normal (311,156)
+    1298x767;
+  - minimizar (1455,171) → `iconic=1`, `showCmd=2`; clic en el icono de LAC
+    de la barra de tareas (la posición varía con el orden de iconos: 853,1052
+    en la prueba de menú y 912,1052 en la de partida) → restaura normal con
+    foco (`fg=1`);
+  - maximizada → minimizar (1779,15) → icono → vuelve maximizada;
+  - doble clic en título maximiza; doble clic sobre maximizada restaura;
+  - cierre X en menú (1571,172) → traza `nested WM_SYSCOMMAND 0xf060 deferred`
+    → `top WM_SYSCOMMAND cmd 0xf060` → `nested WM_CLOSE deferred` →
+    `top WM_CLOSE -> orig` → `nested WM_DESTROY -> PostQuitMessage(0)` → sale
+    en ~2 s; `Player.log` termina con `Input System module state changed to:
+    Shutdown`/`Input polling thread exited`;
+  - cierre X maximizada (1885,15) → sale en ~4 s;
+  - en partida (tras F3, Vulkan por defecto) con la DLL final: maximizar
+    (1510,171) → `zoomed=1`; minimizar (1779,15) → `iconic=1`; clic en el
+    icono de la barra de tareas (912,1052) → vuelve maximizada con foco
+    (`zoomed=1 fg=1`, `window restored (kind maximized, client 1920x1001)`);
+    cierre X (1885,15) → proceso fuera en 2 s, sin `LACGame.exe`/
+    `UnityCrashHandler64.exe` residuales.
+  - Nota: con la ventana sin foco (`fg=0`) el primer clic solo la activa
+    (comportamiento normal de Windows).
+- **Rendimiento (escena controlada `/tmp/opencode/perf3.sh`: menú → LAN → PLAY,
+  media de los 7 últimos bloques `fps:` del host)**:
+  - GLES 3.0 Mesa 26.3.2/D3D12 (configuración actual): **43,1 fps**
+    (42,4–44,1). Perfil: hilo principal ~41 % de muestras bloqueado en
+    `win32u!NtGdiDdDDIWaitForSynchronizationObjectFromCpu` ← `D3D12Core.dll` ←
+    `OPENGL32.dll` (Present WGL de Mesa); GPU 3D ~32 %; `opengl32.dll` solo
+    trae gallium `d3d12` (no zink).
+  - Opciones Mesa sin mejora: `wgl_frame_latency=1` 39,3; `=3` 42,2; `=4` 42,9;
+    `wgl_swap_interval=0` 34,4 (steady 38,4–39,0); `mesa_glthread=true` 39,4.
+    Prioridad High manual: 44,7 (+1,6).
+  - Build Mesa zink separado (`/tmp/opencode/mesa/zink/opengl32.dll`):
+    `ChoosePixelFormat` falla con WGL (loader de System32 y `vulkan-1.dll` de
+    dist); con `ZINK_DEBUG=all` crashea `0xC0000005` en validación y Unity cae
+    a Vulkan nativo. Descartado.
+  - Vulkan nativo (`-force-vulkan`, con `VK_LOADER_LAYERS_DISABLE=~all~` de
+    T24 y flags T21): **51,7 fps** de media (47,4–53,3) en la misma escena;
+    sesión continua de **12 min** en partida sin crash ni `Crash_*` nuevos
+    (45–57 fps, últimos minutos 53–56 fps). Capas implícitas desactivadas por
+    T24: TikTok LIVE, Steam overlay, Steam Fossilize, RTSS y OBS (×2); el
+    crash de Vulkan reportado en T22 (22:33) ocurrió antes de T24, cuando aún
+    se cargaban.
+  - **Lanzador con prioridad High** (`SetPriorityClass(..., HIGH_PRIORITY_CLASS)`,
+    escape `LAC_NO_HIGH_PRIORITY=1`; `LAC.exe` 209.920 B SHA1
+    `91eb341cef67a7c84c67365df930aede3e30e220`) + Vulkan: **57,4 fps**
+    (56,0–58,2), +5,7 fps sobre Vulkan sin prioridad y +33 % sobre GLES.
+- **Decisión de API/entrega**: `dist/LosAngelesCrimes-PC/PCSettings.json` con
+  `"graphicsApi": "vulkan"` + `"renderer": "auto"` (752 B SHA1
+  `7c4a7bc47655230be4c9084034e6be6910562b74`; `UnityRecomp/run/LAC/` ya estaba
+  en Vulkan); `LAC.exe` SHA1 `91eb341cef67a7c84c67365df930aede3e30e220`;
+  `lac_windowing.dll` 130.560 B SHA1
+  `5805bc8bb153671789b49ef6fc3f71f4bce00a45` copiada también a
+  `UnityRecomp/run/LAC/`; `opengl32.dll` SHA1
+  `096b7a18d11ab78e64107540914a41f1d1dc836e` y `D3D12\D3D12Core.dll`
+  conservados. GLES-Mesa/D3D12 sigue disponible en el menú como alternativa
+  estable. **Sin ZIP** (regla vigente).
+- Detalle técnico en `docs/PATCHES.md` §36, `docs/TODO_BUGS_2026-12-19.md`
+  T25/T26 y `docs/BITACORA.md` sesión 19. Repo `port_lac_pc_repo`
+  sincronizado.

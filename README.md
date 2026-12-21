@@ -17,11 +17,17 @@ otra persona pueda continuar el trabajo.
   (`UnityRecomp/recomp/windowing_rs` → `lac_windowing.dll`), resize diferido,
   F11 a pantalla completa real, minimizar/maximizar/restaurar/cerrar, entrada
   teclado/ratón, controles de helicóptero, HUD/editor de mapas, ventana sin
-  recrear swapchain en tormenta. **T25 (2026-12-21)**: corregidos los botones
+  recrear swapchain en tormenta. **T25/T26 (2026-12-21, validado en vivo con
+  clics reales en menú y en partida)**: corregidos los botones
   minimizar/maximizar/cerrar de la barra de título (los `WM_SYSCOMMAND`/
   `WM_CLOSE` anidados que genera `DefWindowProcW` se reenvían con
-  `PostMessageW` y se procesan a profundidad 0); probado en sandbox con clics
-  reales, pendiente de prueba en vivo.
+  `PostMessageW` y se procesan a profundidad 0), la restauración desde la barra
+  de tareas (default `DefWindowProcW` en la rama anidada), el maximizado que
+  Unity deshacía (`WANT_ZOOMED` + `maybe_rezoom()` en `lac_window_tick()`,
+  conservando el rect normal y restaurando maximizada desde minimizada) y el
+  cierre con X (`PostQuitMessage(0)` en `WM_DESTROY`: el proceso termina en
+  ~2–4 s). `lac_windowing.dll` 130.560 B SHA1
+  `5805bc8bb153671789b49ef6fc3f71f4bce00a45`.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`vulkan`, `gles`,
   `auto`, y `d3d11`/`d3d12`/`glcore` experimentales). Se probaron todos en la
@@ -56,24 +62,29 @@ otra persona pueda continuar el trabajo.
   (`(255,2,2)`), ~390 fps triviales; lanzador probado 36/36 con stub. La
   carpeta `dist/LosAngelesCrimes-PC/` añade `opengl32.dll`,
   `D3D12\D3D12Core.dll`, `licenses/` (Mesa MIT/SGI-B, Microsoft DirectX/Agility)
-  y `PCSettings.json` con `graphicsApi: "gles"` + `renderer: "auto"`; sin ZIP.
+  y `PCSettings.json` con `graphicsApi: "gles"` + `renderer: "auto"` (hasta T26); sin ZIP.
   Detalle en `docs/PATCHES.md` §34 y `docs/AGENT_HANDOFF.md` §4q.
 - **Snapshot T24 (2026-12-21)**: copia completa de la versión GLES/Mesa-D3D12
   funcionando en
   `C:\Users\Admin\Documents\proyectos\lac_snapshot_2026-12-21_T24_GLES_Mesa_D3D12\`
   (2,2 GB; `LosAngelesCrimes-PC/` jugable, `fuentes/` pre-T25 y
   `README-SNAPSHOT.txt`; fuera del árbol de trabajo y sin ZIP).
-- **T25 (código corregido en sandbox 2026-12-21; pendiente prueba en vivo)**:
-  botones minimizar/maximizar/cerrar de la barra de título muertos. Causa: la
-  rama `nested` de `UnityRecomp/recomp/windowing_rs/src/lib.rs` descartaba los
-  `WM_SYSCOMMAND`/`WM_CLOSE` anidados que `DefWindowProcW` envía al pulsar los
-  botones de título; ahora se reenvían con `PostMessageW` y se procesan a
-  profundidad 0 (minimizar/maximizar/restaurar nativos, cierre por el WndProc
-  original de Unity). `lac_windowing.dll` 107.008 B SHA1
-  `85fca7b9fb8985064dde0dbc4570d426c3a7328e`, copiada a `dist/` y
-  `UnityRecomp/run/LAC/`; pruebas sandbox con clics reales `SendInput` y
-  mensajes deterministas OK (`logs/windowing_t25_test.log`). Detalle en
-  `docs/PATCHES.md` §35 y `docs/AGENT_HANDOFF.md` §4r.
+- **T25/T26 (2026-12-21, probado en vivo)**: botones minimizar/maximizar/
+  cerrar de la barra de título, restauración desde la barra de tareas,
+  maximizado persistente y cierre limpio con X (ver arriba). Rendimiento en la
+  escena controlada (menú → LAN → PLAY): GLES-Mesa/D3D12 **43,1 fps**;
+  Vulkan nativo con `VK_LOADER_LAYERS_DISABLE=~all~` y flags T21 **51,7 fps**,
+  y con prioridad High del lanzador **57,4 fps** (56,0–58,2), más 12 min
+  seguidos en partida sin crash ni `Crash_*` nuevos. Las
+  opciones Mesa probadas (`wgl_frame_latency`, `wgl_swap_interval`,
+  `mesa_glthread`) no mejoraron GLES y zink no es usable con WGL en este build.
+  Por eso `dist/LosAngelesCrimes-PC/PCSettings.json` vuelve a
+  `"graphicsApi": "vulkan"` + `"renderer": "auto"` (752 B SHA1
+  `7c4a7bc47655230be4c9084034e6be6910562b74`; GLES sigue en el menú como
+  alternativa estable) y el lanzador fija prioridad High al juego
+  (`LAC_NO_HIGH_PRIORITY=1` lo evita). `LAC.exe` 209.920 B SHA1
+  `91eb341cef67a7c84c67365df930aede3e30e220`. Detalle en `docs/PATCHES.md` §36
+  y `docs/AGENT_HANDOFF.md` §4s.
 - **T21 (con Vulkan/auto)**: parpadeo/alternancia entre el fotograma anterior y
   el actual con audio funcionando, bugs gráficos persistentes y `Crash!!!` en
   `igvk64.dll` (`+0x5BC9E3`, ejecutando command buffers secundarios desde Unity).
@@ -84,9 +95,13 @@ otra persona pueda continuar el trabajo.
   `boot.config`); con GLES esos flags no se añaden. Con ellos el juego abre y
   llega a partida; falta validar la estabilidad prolongada. **Aviso (22:33)**:
   el usuario probó el ZIP desde `dist` con Vulkan+flags T21 y el juego volvió a
-  crashear tras `[PlayerControl] MehmarAktir Respawned.` (sin pila en el log);
-  el crash de Vulkan sigue abierto. Ver `docs/TODO_BUGS_2026-12-19.md`
-  (T20–T24), `docs/PATCHES.md` §30–§34 y `soporte_vulkan/README.md`.
+  crashear tras `[PlayerControl] MehmarAktir Respawned.` (sin pila en el log).
+  Ese crash fue anterior a T24, cuando aún se cargaban capas Vulkan implícitas
+  de terceros (TikTok LIVE, Steam×2, RTSS, OBS×2); desde T24 se define
+  `VK_LOADER_LAYERS_DISABLE=~all~` y en T26 Vulkan aguantó 12 min seguidos en
+  partida sin crash. Si reapareciera, GLES-Mesa/D3D12 es la alternativa estable
+  en el menú. Ver `docs/TODO_BUGS_2026-12-19.md` (T20–T26), `docs/PATCHES.md`
+  §30–§36 y `soporte_vulkan/README.md`.
 - **Empaquetado (regla vigente desde 2026-12-20)**: no regenerar ni comprimir
   `dist/LosAngelesCrimes-PC.zip` hasta que el usuario determine que hay una
   versión estable. El entregable de prueba es solo la carpeta
