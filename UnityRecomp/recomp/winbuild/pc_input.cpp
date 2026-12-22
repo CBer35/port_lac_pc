@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <deque>
@@ -3785,9 +3786,214 @@ namespace recomp::pc
         *mode = getMode();
         return true;
     }
+
+    namespace devlog
+    {
+        using SetUrlInjectedFn = int64_t (*)(void*, void*);
+        using OpenUrlInjectedFn = void (*)(void*);
+        SetUrlInjectedFn g_origSetUrl = nullptr;
+        OpenUrlInjectedFn g_origOpenUrl = nullptr;
+
+        bool DevConsoleEnabled()
+        {
+            static const bool enabled = []() -> bool {
+                wchar_t buf[16]{};
+                DWORD len = GetEnvironmentVariableW(L"LAC_DEV_CONSOLE", buf, DWORD(std::size(buf)));
+                return len == 1 && buf[0] == L'1';
+            }();
+            return enabled;
+        }
+
+        std::string WideToUtf8(const wchar_t* data, int units)
+        {
+            if (!data || units <= 0)
+                return {};
+            int need = WideCharToMultiByte(CP_UTF8, 0, data, units, nullptr, 0, nullptr, nullptr);
+            if (need <= 0)
+                return {};
+            std::string out(size_t(need), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, data, units, out.data(), need, nullptr, nullptr);
+            return out;
+        }
+
+        std::string ReadIl2CppStringUtf8(uint64_t ptr)
+        {
+            if (!ptr || !lac::IsReadable(reinterpret_cast<const void*>(ptr), 0x18))
+                return {};
+            const int32_t len = *reinterpret_cast<const int32_t*>(ptr + 0x10);
+            if (len <= 0)
+                return {};
+            const int32_t capped = len > 2048 ? 2048 : len;
+            const auto* chars = reinterpret_cast<const wchar_t*>(ptr + 0x14);
+            if (!lac::IsReadable(chars, size_t(capped) * sizeof(wchar_t)))
+                return {};
+            return WideToUtf8(chars, capped);
+        }
+
+        std::string ReadSpanUtf8Safe(const void* spanPtr)
+        {
+            if (!spanPtr || !lac::IsReadable(spanPtr, 16))
+                return {};
+            const void* data = *reinterpret_cast<const void* const*>(spanPtr);
+            const uint32_t len = *reinterpret_cast<const uint32_t*>(
+                reinterpret_cast<const uint8_t*>(spanPtr) + 8);
+            if (!data || len == 0)
+                return {};
+            const uint32_t capped = len > 2048 ? 2048 : len;
+            if (!lac::IsReadable(data, size_t(capped) * sizeof(wchar_t)))
+                return {};
+            return WideToUtf8(static_cast<const wchar_t*>(data), int(capped));
+        }
+
+        std::string CleanChatText(const std::string& raw)
+        {
+            std::string out;
+            out.reserve(raw.size());
+            for (size_t i = 0; i < raw.size();)
+            {
+                if (raw[i] == '<')
+                {
+                    const size_t close = raw.find('>', i + 1);
+                    if (close != std::string::npos && close - i <= 40)
+                    {
+                        const std::string tag = raw.substr(i + 1, close - i - 1);
+                        std::string low;
+                        low.reserve(tag.size());
+                        for (char ch : tag)
+                            low.push_back(ch >= 'A' && ch <= 'Z' ? char(ch - 'A' + 'a') : ch);
+                        auto matches = [&](const char* p) {
+                            const size_t n = std::strlen(p);
+                            return low.size() >= n && std::memcmp(low.c_str(), p, n) == 0;
+                        };
+                        const bool isRichTag =
+                            !low.empty() &&
+                            (low[0] == '/' ||
+                             matches("color=") || matches("size=") || matches("material=") ||
+                             matches("alpha=") || matches("mark=") || matches("align=") ||
+                             matches("pos=") || matches("font=") || matches("sprite") ||
+                             matches("cspace=") || matches("noparse") ||
+                             low == "b" || low == "i" || low == "u" || low == "s");
+                        if (isRichTag)
+                        {
+                            i = close + 1;
+                            continue;
+                        }
+                    }
+                }
+                const char ch = raw[i++];
+                if (ch == '\r' || ch == '\n')
+                    out.push_back(' ');
+                else
+                    out.push_back(ch);
+            }
+            while (!out.empty() && out.front() == ' ')
+                out.erase(out.begin());
+            while (!out.empty() && out.back() == ' ')
+                out.pop_back();
+            return out;
+        }
+
+        bool IsResourceUrl(const std::string& url)
+        {
+            std::string low;
+            low.reserve(url.size());
+            for (char ch : url)
+            {
+                if (ch == '?' || ch == '#')
+                    break;
+                low.push_back(ch >= 'A' && ch <= 'Z' ? char(ch - 'A' + 'a') : ch);
+            }
+            static const char* const kExts[] = {
+                ".png", ".jpg", ".jpeg", ".webp", ".gif", ".json", ".unity3d",
+                ".assetbundle", ".bundle", ".txt", ".xml", ".ogg", ".mp3", ".wav",
+                ".zip", ".bin", ".obj"
+            };
+            for (const char* ext : kExts)
+            {
+                const size_t elen = std::strlen(ext);
+                if (low.size() >= elen && low.compare(low.size() - elen, elen, ext) == 0)
+                    return true;
+            }
+            static const char* const kParts[] = {
+                "/skins/", "/maps/", "/thumbs/", "/images/", "/assets/", "/news", "/characters/"
+            };
+            for (const char* part : kParts)
+            {
+                if (low.find(part) != std::string::npos)
+                    return true;
+            }
+            return false;
+        }
+
+        void AppendChatHistory(const char* kind, const std::string& text)
+        {
+            const auto& root = Config().root;
+            if (root.empty() || text.empty())
+                return;
+            static std::mutex chatMu;
+            std::lock_guard<std::mutex> lock(chatMu);
+            std::error_code ec;
+            const auto dir = root / L"userdata";
+            std::filesystem::create_directories(dir, ec);
+            std::ofstream out(dir / L"chat_history.log", std::ios::app | std::ios::binary);
+            if (!out)
+                return;
+            SYSTEMTIME st{};
+            GetLocalTime(&st);
+            char stamp[32];
+            std::snprintf(stamp, sizeof(stamp), "[%04u-%02u-%02u %02u:%02u:%02u] ",
+                          unsigned(st.wYear), unsigned(st.wMonth), unsigned(st.wDay),
+                          unsigned(st.wHour), unsigned(st.wMinute), unsigned(st.wSecond));
+            out << stamp << '[' << (kind ? kind : "MSG") << "] " << text << '\n';
+            out.flush();
+        }
+
+        int64_t DevLogSetUrl(void* self, void* spanPtr)
+        {
+            if (DevConsoleEnabled())
+            {
+                const std::string url = ReadSpanUtf8Safe(spanPtr);
+                if (!url.empty())
+                {
+                    if (IsResourceUrl(url))
+                        Log("[recurso] %s", url.c_str());
+                    else
+                        Log("[net] HTTP -> %s", url.c_str());
+                }
+            }
+            return g_origSetUrl ? g_origSetUrl(self, spanPtr) : 0;
+        }
+
+        void DevLogOpenUrl(void* spanPtr)
+        {
+            if (DevConsoleEnabled())
+            {
+                const std::string url = ReadSpanUtf8Safe(spanPtr);
+                if (!url.empty())
+                    Log("[net] OpenURL -> %s", url.c_str());
+            }
+            if (g_origOpenUrl)
+                g_origOpenUrl(spanPtr);
+        }
+    }
+
     void* WrapNativeInputIcall(const char* name, void* original)
     {
-        if (!name || !original || !NativeInput())
+        if (!name || !original)
+            return original;
+        // T33: telemetría de red/recursos en modo desarrollador (-console),
+        // activa tanto en modo normal como en nativeInput.
+        if (std::strcmp(name, "UnityEngine.Networking.UnityWebRequest::SetUrl_Injected(System.IntPtr,UnityEngine.Bindings.ManagedSpanWrapper&)") == 0)
+        {
+            devlog::g_origSetUrl = reinterpret_cast<devlog::SetUrlInjectedFn>(original);
+            return reinterpret_cast<void*>(&devlog::DevLogSetUrl);
+        }
+        if (std::strcmp(name, "UnityEngine.Application::OpenURL_Injected(UnityEngine.Bindings.ManagedSpanWrapper&)") == 0)
+        {
+            devlog::g_origOpenUrl = reinterpret_cast<devlog::OpenUrlInjectedFn>(original);
+            return reinterpret_cast<void*>(&devlog::DevLogOpenUrl);
+        }
+        if (!NativeInput())
             return original;
         using namespace lac;
         if (std::strncmp(name, "UnityEngine.Cursor::", 20) == 0)
@@ -4200,4 +4406,27 @@ namespace recomp::pc
             return reinterpret_cast<void*>(&Acceleration);
         return PreferenceIcall(name);
     }
+}
+
+extern "C" void lac_devlog_chat(const char* kind, uint64_t il2cppStr)
+{
+    if (!recomp::pc::devlog::DevConsoleEnabled())
+        return;
+    const std::string raw = recomp::pc::devlog::ReadIl2CppStringUtf8(il2cppStr);
+    const std::string clean = recomp::pc::devlog::CleanChatText(raw);
+    if (clean.empty())
+        return;
+    const char* tag = kind ? kind : "MSG";
+    recomp::Log("[chat] [%s] %s", tag, clean.c_str());
+    recomp::pc::devlog::AppendChatHistory(tag, clean);
+}
+
+extern "C" void lac_devlog_connect(const char* proto, uint64_t il2cppStr, uint32_t port)
+{
+    if (!recomp::pc::devlog::DevConsoleEnabled())
+        return;
+    std::string addr = recomp::pc::devlog::ReadIl2CppStringUtf8(il2cppStr);
+    if (addr.empty())
+        addr = "(vacío)";
+    recomp::Log("[server] Conexión [%s] -> %s:%u", proto ? proto : "NET", addr.c_str(), unsigned(port));
 }

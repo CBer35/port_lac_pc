@@ -166,6 +166,14 @@ muestra en tiempo real, con hora local `[HH:MM:SS]`:
 - `[port]`: `unityrecomp_recomp.log` de la carpeta del juego.
 - `[stderr]`: `unityrecomp_stderr.log`, sin repetir las líneas `UnityRecomp: `
   que ya salen por `[port]` (incluye traps/errores directos de stderr).
+- `[chat]`, `[server]`, `[net]`, `[recurso]` (T33): al activar `-console` (o la
+  casilla **Modo desarrollador**), el lanzador exporta `LAC_DEV_CONSOLE=1`,
+  filtra los mensajes ruidosos de traducción/arranque/extensiones GLES/warnings
+  (sin recortar los archivos de log en disco) y resalta el chat entrante/saliente
+  (también guardado en `userdata\chat_history.log`), IP:puerto de servidores
+  (`JOIN`/`KCP`) y URLs HTTP/`OpenURL`/recursos (skins, mapas, noticias, etc.).
+  Para desactivar el filtro y ver absolutamente todo en la consola, definir
+  `LAC_CONSOLE_VERBOSE=1`.
 - `[estado]`: inicio del juego, ventana detectada, cambio a `El juego NO RESPONDE`
   / `vuelve a responder` y fin del proceso.
 

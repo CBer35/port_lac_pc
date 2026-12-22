@@ -2036,7 +2036,36 @@ no hacen nada, literalmente están totalmente bug».
   - `launcher.c`: añadido `ReadJsonBool()`/`LoadDevMode()`; tras cerrar el menú (o con `-no-menu`/`-direct`), si no se pasó `-console` por argv y `"devMode": true` en `PCSettings.json`, se activa `consoleMode = TRUE` (misma consola en tiempo real con `[unity]`/`[port]`/`[stderr]`/`[estado]`).
   - Sin cambios en `GameAssembly.dll`, `lac_windowing.dll` ni `UnityPlayer.dll` (`pc_input.cpp` ignora `"devMode"`).
 - **Build y entrega**: `-Wall -Wextra` sin warnings; `test_cfg.exe` `ALL T32 CONFIG TESTS OK` (`logs/build_launcher_t32.log`). `LAC.exe` `231.936 B`, SHA1 `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec`, desplegado en `soporte_vulkan/`, `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. No se modificó `PCSettings.json` del usuario ni se tocó/regeneró `dist/LosAngelesCrimes-PC.zip` (ya existente de 19:12).
-- **Validación**: **pendiente de prueba en vivo del usuario** (sin lanzar el juego). Abrir `dist/LosAngelesCrimes-PC/LAC.exe`, marcar «Modo desarrollador (-console)», pulsar «Jugar» y comprobar que se abre la consola de registros en tiempo real y queda guardado `"devMode": true` en `PCSettings.json`.
+- **Validación**: **confirmado en vivo por el usuario** (abrió `-console` con la casilla T32 y reportó el log que motivó T33).
+
+## 44. Consola de desarrollador útil: filtrado de ruido, chat, servidores y red/recursos (T33, 2026-12-21)
+
+- **Petición**: limpiar la inundación de texto interno de traducción en la consola de desarrollador (`icall abi:`, `ui: isActiveAndEnabled`, `PLT imports bound`, extensiones GLES, warnings `Unable to find method`, telemetría Curl de Unity, etc.) y mostrar información útil: historial persistente de chat, conexiones HTTP/OpenURL (origen de recursos como skins/mapas/noticias/thumbnails) e IP:puerto de los servidores a los que se conecta.
+- **Cambios en `soporte_vulkan/launcher.c`**:
+  - Al abrir `-console`, exporta `LAC_DEV_CONSOLE=1` al proceso hijo (`LACGame.exe`) y muestra la ruta de `userdata\chat_history.log`.
+  - Filtrado de consola (los logs completos en disco `unityrecomp_recomp.log` y `Player.log` **no** se recortan; `LAC_CONSOLE_VERBOSE=1` desactiva el filtro y muestra todo):
+    - Oculta en `[port]` prefijos de ruido de arranque/traducción (`icall abi: `, `ui: isActiveAndEnabled(`, `PLT imports bound: `, `ELF DT_NEEDED: `, `unresolved ELF strong data `, `code/metadata registration: `, `il2cpp_defaults of the image: `, `Windows ClassLibraryPAL: `, `P/Invoke: `, `texture decode: `, `LAC: game image at `, `registered with libil2cpp`, `input: the game ...`, `window host: ...` de inicialización/resize, `PC input: keyboard/XInput enabled`, `PC input LAC: persistentDataPath ->`, `PC input LAC: Rust window host started`, `screen: game asks SetResolution `).
+    - Oculta en `[unity]` ruido de arranque/GLES/telemetría (`Unable to find method `, `[Physics::Module] `, `Input System module state changed to: `, `Initialize engine version: `, `[Subsystems] Discovering subsystems`, `Forcing GfxDevice: `, `GfxDevice: creating device client`, `Renderer:/Vendor:/Version:/GLES:`, líneas de extensiones GLES, `OPENGL LOG: `, `Microsoft Media Foundation`, `<RI> ...`, `UnloadTime: `, `Unloading `, `Total: `, `ThreadLog initialized.`, `Curl error 6` de `config.uca.cloud.unity3d.com` y `cdp.cloud.unity3d.com`).
+    - Re-etiqueta `[port] [chat] `, `[server] `, `[net] ` y `[recurso] ` como `[chat]`, `[server]`, `[net]` y `[recurso]`. Mantiene errores, excepciones, crashes, `Curl error` no-telemetría, `[NetworkManager]`, `[PlayerControl]`, `[DownloadNews]`, `[CharacterSkinManager]` y mensajes de calidad/FPS.
+- **Cambios en `UnityRecomp/recomp/winbuild/pc_input.cpp` (`namespace devlog`)**:
+  - `DevConsoleEnabled()` comprueba `LAC_DEV_CONSOLE=1` (cacheado).
+  - En `pc::WrapNativeInputIcall()` (antes de `if (!NativeInput())`, activo en ambos perfiles):
+    - `UnityEngine.Networking.UnityWebRequest::SetUrl_Injected` → `[recurso] <url>` (si extensión/ruta de skins, mapas, noticias, imágenes, JSON, bundles, audio, etc.) o `[net] HTTP -> <url>`.
+    - `UnityEngine.Application::OpenURL_Injected` → `[net] OpenURL -> <url>`.
+  - `extern "C" lac_devlog_chat(kind, il2cppStr)`: lee `Il2CppString` de forma segura (`IsReadable`), limpia etiquetas rich-text de Unity (`<color=...>`, `<b>`, `<i>`, etc.), registra `[chat] [IN|OUT] <texto>` y guarda `[YYYY-MM-DD HH:MM:SS] [IN|OUT] <texto>` en `<root>/userdata/chat_history.log` (`std::ios::app`, protegido con `std::mutex` y `flush`).
+  - `extern "C" lac_devlog_connect(proto, il2cppStr, port)`: registra `[server] Conexión [JOIN|KCP] -> <addr>:<port>`.
+- **Parche reproducible (`UnityRecomp/tools/patch_devlog.py`)**: idempotente (`--check` OK), sin tocar `recomp_bridge.h` (evita recompilar las 96 TUs):
+  - `recomp_001.cpp` (`PlayerKillFeed::ShowChat`, `f_1678f0c`) → `lac_devlog_chat("IN", c.x[1])`
+  - `recomp_047.cpp` (`PlayerKillFeed::SendChat`, `f_1679dac`) → `lac_devlog_chat("OUT", c.x[1])`
+  - `recomp_088.cpp` (`kcp2k.KcpClient::Connect`, `f_247b994`) → `lac_devlog_connect("KCP", c.x[1], uint32_t(c.x[2]))`
+  - `recomp_093.cpp` (`MenuCommunity::JoinServer`, `f_153b0c8`) → `lac_devlog_connect("JOIN", c.x[1], uint32_t(c.x[2]))`
+  - Verificado `patch_server_list.py --check` sigue intacto (T31).
+- **Build y entrega**:
+  - `LAC.exe`: `-Wall -Wextra` sin warnings (`logs/build_launcher_t33.log`), `235.008 B`, SHA1 `3ca84206ee1f69838f23e0c762dfa13d84934f14`.
+  - `GameAssembly.dll`: `run.cmd build LAC` OK (`logs/build_lac_t33.log`: `glue: 35 sources, 1 compiled, 0 failed, 19s`, `recomp-recomp_gen: 97 sources, 4 compiled, 0 failed, 293s`, enlace `164.9 MB, 48s`), `164.869.120 B`, SHA1 `7f45a05299e5c521c09c1afafb2937a8f48f5dec`.
+  - `GameAssembly.pdb`: `83.054.592 B`, SHA1 `9658ac07cc8ffb2ac942475527dc44ae2d9b2216`.
+  - Desplegados en `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. `PCSettings.json` y `dist/LosAngelesCrimes-PC.zip` (19:12) intactos.
+- **Validación**: **pendiente de prueba en vivo del usuario** (regla vigente: no lanzar el juego en pruebas propias). Abrir `dist/LosAngelesCrimes-PC/LAC.exe` con «Modo desarrollador (-console)» activado y comprobar: (1) arranque limpio sin spam de `icall abi:`/`ui:`/extensiones GLES/warnings; (2) líneas `[recurso]`/`[net]` al cargar skins/noticias/servidores/mapas; (3) `[server] Conexión [JOIN|KCP] -> ip:puerto` al unirse a un servidor; (4) `[chat] [IN|OUT]` en vivo y persistencia en `dist/LosAngelesCrimes-PC/userdata/chat_history.log`; (5) con `LAC_CONSOLE_VERBOSE=1` se vuelve a ver todo sin filtrar.
 
 
 

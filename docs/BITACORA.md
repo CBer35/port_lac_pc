@@ -1573,4 +1573,14 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
 - **Petición**: añadir en la UI de configuración de `LAC.exe` una casilla para activar el modo desarrollador (`-console`).
 - **Cambios (`soporte_vulkan/`)**: `LacConfig.devMode` en `launcher_config.h/c` (`"devMode": true|false`, default `false`); casilla `IDC_DEV_MODE` en `launcher_ui.c` junto a pantalla completa, traducida a `es`/`en`/`pt`; `ReadJsonBool`/`LoadDevMode` en `launcher.c` para activar `consoleMode = TRUE` cuando `"devMode": true`.
 - **Build y entrega**: `-Wall -Wextra` sin warnings, `test_cfg.exe` `ALL T32 CONFIG TESTS OK` (`logs/build_launcher_t32.log`). `LAC.exe` 231.936 B SHA1 `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec` copiado a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/` (sin tocar `PCSettings.json` ni el ZIP existente).
-- **Validación**: pendiente de prueba en vivo del usuario. Documentado en los 6 archivos y sincronizado en `port_lac_pc_repo`.
+- **Validación**: confirmado en vivo por el usuario (abrió `-console` con la casilla y envió el log que motivó T33). Documentado en los 6 archivos y sincronizado en `port_lac_pc_repo`.
+
+## 2026-12-21 — Sesión 27: T33 consola de desarrollador útil (filtro, chat, servidores, red/recursos)
+
+- **Petición**: eliminar la inundación de logs internos (`icall abi:`, `ui: isActiveAndEnabled`, warnings, extensiones GLES, etc.) de la consola de desarrollador y mostrar información útil: historial persistente del chat, conexiones HTTP/OpenURL (origen de recursos) e IP:puerto del servidor.
+- **Cambios**:
+  - `soporte_vulkan/launcher.c`: exporta `LAC_DEV_CONSOLE=1`, filtra ruido de `[port]`/`[unity]` (sin recortar logs en disco; escape `LAC_CONSOLE_VERBOSE=1`), re-etiqueta `[chat]`, `[server]`, `[net]` y `[recurso]` e indica la ruta de `userdata\chat_history.log`.
+  - `UnityRecomp/recomp/winbuild/pc_input.cpp` (`namespace devlog`): wrappers de `UnityWebRequest::SetUrl_Injected` y `Application::OpenURL_Injected` (antes de `if (!NativeInput())`), `lac_devlog_chat` (limpia tags rich-text y escribe en `userdata/chat_history.log` con timestamp y mutex) y `lac_devlog_connect` (IP:puerto).
+  - `UnityRecomp/tools/patch_devlog.py` (`--check` OK, sin tocar `recomp_bridge.h`): engancha `PlayerKillFeed::ShowChat` (`recomp_001.cpp`), `PlayerKillFeed::SendChat` (`recomp_047.cpp`), `kcp2k.KcpClient::Connect` (`recomp_088.cpp`) y `MenuCommunity::JoinServer` (`recomp_093.cpp`). Verificado `patch_server_list.py --check`.
+- **Build y entrega**: `LAC.exe` `-Wall -Wextra` sin warnings (`logs/build_launcher_t33.log`), `235.008 B` SHA1 `3ca84206ee1f69838f23e0c762dfa13d84934f14`; `GameAssembly.dll` (`logs/build_lac_t33.log`, `glue: 35/1`, `recomp_gen: 97/4`, enlace 48 s), `164.869.120 B` SHA1 `7f45a05299e5c521c09c1afafb2937a8f48f5dec`, PDB SHA1 `9658ac07cc8ffb2ac942475527dc44ae2d9b2216`. Desplegados en `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`; `PCSettings.json` y ZIP (19:12) intactos.
+- **Validación**: pendiente de prueba en vivo del usuario (no se lanzó el juego). Documentado en los 6 archivos y sincronizado en `port_lac_pc_repo`.

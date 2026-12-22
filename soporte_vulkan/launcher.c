@@ -714,6 +714,106 @@ static BOOL FileIdentity(HANDLE h, DWORD *vol, ULONGLONG *index)
     return TRUE;
 }
 
+static BOOL StartsWithA(const char *line, int len, const char *prefix)
+{
+    int plen = (int)strlen(prefix);
+    return len >= plen && memcmp(line, prefix, (size_t)plen) == 0;
+}
+
+static BOOL ContainsA(const char *line, int len, const char *needle)
+{
+    int nlen = (int)strlen(needle);
+    if (nlen <= 0 || len < nlen)
+        return FALSE;
+    for (int i = 0; i <= len - nlen; ++i)
+    {
+        if (memcmp(line + i, needle, (size_t)nlen) == 0)
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOL ShouldHidePortLine(const char *line, int len)
+{
+    static const char *const kPrefixes[] = {
+        "icall abi: ",
+        "ui: isActiveAndEnabled(",
+        "PLT imports bound: ",
+        "ELF DT_NEEDED: ",
+        "unresolved ELF strong data ",
+        "code registration: ",
+        "metadata registration: ",
+        "il2cpp_defaults of the image: ",
+        "Windows ClassLibraryPAL: ",
+        "P/Invoke: ",
+        "texture decode: ",
+        "LAC: game image at ",
+        "registered with libil2cpp",
+        "input: the game reads touches",
+        "input: the game polls Input.touchCount",
+        "window host: window style made resizable:",
+        "window host: nested WM_SYSCOMMAND ",
+        "window host: configured:",
+        "window host: subclass installed",
+        "window host: initial window client",
+        "window host: sync engine to client",
+        "window host: window re-maximized",
+        "PC input: keyboard/XInput enabled",
+        "PC input LAC: persistentDataPath ->",
+        "PC input LAC: Rust window host started",
+        "screen: game asks SetResolution ",
+    };
+    for (size_t i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); ++i)
+    {
+        if (StartsWithA(line, len, kPrefixes[i]))
+            return TRUE;
+    }
+    return FALSE;
+}
+
+static BOOL ShouldHideUnityLine(const char *line, int len)
+{
+    static const char *const kPrefixes[] = {
+        "Unable to find method ",
+        "[Physics::Module] ",
+        "Input System module state changed to: ",
+        "Initialize engine version: ",
+        "[Subsystems] Discovering subsystems",
+        "Forcing GfxDevice: ",
+        "GfxDevice: creating device client",
+        "Renderer: ",
+        "Vendor:   ",
+        "Version:  ",
+        "GLES:     ",
+        "OPENGL LOG: ",
+        "Microsoft Media Foundation video decoding",
+        "<RI> Initializing input.",
+        "<RI> Input initialized.",
+        "UnloadTime: ",
+        "Unloading ",
+        "Total: ",
+        "ThreadLog initialized.",
+        "Curl error 6: Could not resolve host: config.uca.cloud.unity3d.com",
+        "Curl error 6: Could not resolve host: cdp.cloud.unity3d.com",
+    };
+    for (size_t i = 0; i < sizeof(kPrefixes) / sizeof(kPrefixes[0]); ++i)
+    {
+        if (StartsWithA(line, len, kPrefixes[i]))
+            return TRUE;
+    }
+    // Fragmentos de la lista de extensiones OpenGL ES 3.0.
+    if (StartsWithA(line, len, " GL_") ||
+        StartsWithA(line, len, "rate_shader_objects ") ||
+        StartsWithA(line, len, "_buffer_object ") ||
+        ContainsA(line, len, " GL_EXT_") ||
+        ContainsA(line, len, " GL_OES_") ||
+        ContainsA(line, len, " GL_ANGLE_"))
+        return TRUE;
+    return FALSE;
+}
+
+static BOOL g_consoleVerbose = FALSE;
+
 static void TailEmitLine(TailState *tail, const char *line, int len)
 {
     while (len > 0 && line[len - 1] == '\r')
@@ -722,9 +822,51 @@ static void TailEmitLine(TailState *tail, const char *line, int len)
         return;
     if (tail->skipUnityRecompPrefix && len >= 13 && memcmp(line, "UnityRecomp: ", 13) == 0)
         return;
+
+    const wchar_t *displayTag = tail->tag;
+    if (!g_consoleVerbose)
+    {
+        if (wcscmp(tail->tag, L"port") == 0)
+        {
+            if (StartsWithA(line, len, "[chat] "))
+            {
+                displayTag = L"chat";
+                line += 7;
+                len -= 7;
+            }
+            else if (StartsWithA(line, len, "[server] "))
+            {
+                displayTag = L"server";
+                line += 9;
+                len -= 9;
+            }
+            else if (StartsWithA(line, len, "[net] "))
+            {
+                displayTag = L"net";
+                line += 6;
+                len -= 6;
+            }
+            else if (StartsWithA(line, len, "[recurso] "))
+            {
+                displayTag = L"recurso";
+                line += 10;
+                len -= 10;
+            }
+            else if (ShouldHidePortLine(line, len))
+            {
+                return;
+            }
+        }
+        else if (wcscmp(tail->tag, L"unity") == 0)
+        {
+            if (ShouldHideUnityLine(line, len))
+                return;
+        }
+    }
+
     ConsoleWriteTimestamp();
     ConsoleWriteW(L"[", 1);
-    ConsoleWriteW(tail->tag, (int)wcslen(tail->tag));
+    ConsoleWriteW(displayTag, (int)wcslen(displayTag));
     ConsoleWriteW(L"] ", 2);
     ConsoleWriteUtf8(line, len);
     ConsoleWriteW(L"\n", 1);
@@ -1109,6 +1251,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
     int tailCount = 0;
     if (consoleMode)
     {
+        g_consoleVerbose = EnvIsTrue(L"LAC_CONSOLE_VERBOSE");
+        SetEnvironmentVariableW(L"LAC_DEV_CONSOLE", L"1");
+
         if (swprintf(portLog, sizeof(portLog) / sizeof(portLog[0]),
                      L"%ls\\unityrecomp_recomp.log", exe) < 0)
             portLog[0] = 0;
@@ -1139,9 +1284,13 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
         if (portErr[0])
             TailInit(&tails[tailCount++], portErr, L"stderr", TRUE);
 
-        ConsoleStatus(L"Los Angeles Crimes - modo consola");
+        ConsoleStatus(L"Los Angeles Crimes - modo desarrollador (-console)");
         ConsoleStatus(L"Renderizador gráfico solicitado: %ls", effectiveApiName);
-        ConsoleStatus(L"Mostrando en tiempo real los registros de Unity y del port.");
+        if (g_consoleVerbose)
+            ConsoleStatus(L"Filtro de ruido desactivado (LAC_CONSOLE_VERBOSE=1).");
+        else
+            ConsoleStatus(L"Mostrando eventos útiles: chat, servidores, red, recursos y errores (logs completos en disco; usa LAC_CONSOLE_VERBOSE=1 para ver todo).");
+        ConsoleStatus(L"Historial de chat: %ls\\userdata\\chat_history.log", exe);
         ConsoleStatus(L"Cerrar esta consola no cierra el juego; el juego sigue funcionando normal.");
     }
 

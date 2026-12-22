@@ -111,15 +111,28 @@ otra persona pueda continuar el trabajo.
   `0457591b98aaacfd1b77c57e2471fb8a2658b26d` en `dist/LosAngelesCrimes-PC/` y
   `UnityRecomp/run/LAC/`; **sin ZIP**. Detalle en `docs/PATCHES.md` §42 y
   `docs/AGENT_HANDOFF.md` §4y.
-- **T32 (2026-12-21, pendiente de prueba en vivo del usuario)**: casilla **Modo
+- **T32 (2026-12-21, confirmado en vivo)**: casilla **Modo
   desarrollador (`-console`)** en la UI de configuración de `LAC.exe`
   (`soporte_vulkan/launcher_config.h/c`, `launcher_ui.c`, `launcher.c`),
   traducida a `es`/`en`/`pt` y guardada como `"devMode": true|false` en
   `PCSettings.json`. Al activarla, el lanzador abre la consola de registros en
-  tiempo real igual que `-console`. `LAC.exe` `231.936 B` SHA1
-  `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec` en `dist/LosAngelesCrimes-PC/` y
-  `UnityRecomp/run/LAC/`. Detalle en `docs/PATCHES.md` §43 y
+  tiempo real igual que `-console`. Detalle en `docs/PATCHES.md` §43 y
   `docs/AGENT_HANDOFF.md` §4z.
+- **T33 (2026-12-21, pendiente de prueba en vivo del usuario)**: consola de
+  desarrollador útil sin spam de traducción. `soporte_vulkan/launcher.c` exporta
+  `LAC_DEV_CONSOLE=1`, filtra ruido de `[port]`/`[unity]` (manteniendo logs
+  completos en disco; `LAC_CONSOLE_VERBOSE=1` muestra todo) y re-etiqueta
+  `[chat]`, `[server]`, `[net]` y `[recurso]`. `pc_input.cpp`
+  (`namespace devlog`) envuelve `UnityWebRequest::SetUrl_Injected` y
+  `Application::OpenURL_Injected`, limpia y persiste el chat en
+  `userdata/chat_history.log` y registra IP:puerto de servidores; parche
+  reproducible `UnityRecomp/tools/patch_devlog.py` sobre `ShowChat`, `SendChat`,
+  `KcpClient::Connect` y `JoinServer`. `LAC.exe` `235.008 B` SHA1
+  `3ca84206ee1f69838f23e0c762dfa13d84934f14`, `GameAssembly.dll` `164.869.120 B`
+  SHA1 `7f45a05299e5c521c09c1afafb2937a8f48f5dec`, PDB SHA1
+  `9658ac07cc8ffb2ac942475527dc44ae2d9b2216` en `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`. Detalle en `docs/PATCHES.md` §44 y
+  `docs/AGENT_HANDOFF.md` §4aa.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
   `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:
