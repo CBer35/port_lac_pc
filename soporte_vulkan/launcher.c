@@ -147,6 +147,79 @@ static int ReadJsonString(const wchar_t *path, const char *key, char *out, size_
     return found;
 }
 
+// Extrae un booleano JSON sencillo ("key": true / false). Devuelve 1 si lo encontró.
+static int ReadJsonBool(const wchar_t *path, const char *key, int *out)
+{
+    HANDLE file = CreateFileW(path, GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return 0;
+    LARGE_INTEGER size;
+    if (!GetFileSizeEx(file, &size) || size.QuadPart <= 0 || size.QuadPart > 1024 * 1024)
+    {
+        CloseHandle(file);
+        return 0;
+    }
+    DWORD bytes = (DWORD)size.QuadPart;
+    char *buf = (char *)HeapAlloc(GetProcessHeap(), 0, bytes + 1);
+    if (!buf)
+    {
+        CloseHandle(file);
+        return 0;
+    }
+    DWORD read = 0;
+    BOOL ok = ReadFile(file, buf, bytes, &read, NULL);
+    CloseHandle(file);
+    if (!ok)
+    {
+        HeapFree(GetProcessHeap(), 0, buf);
+        return 0;
+    }
+    buf[read] = 0;
+
+    const size_t keyLen = strlen(key);
+    int found = 0;
+    for (size_t i = 0; i + keyLen + 2 <= read; ++i)
+    {
+        if (buf[i] != '"' || memcmp(buf + i + 1, key, keyLen) != 0 || buf[i + keyLen + 1] != '"')
+            continue;
+        size_t j = i + keyLen + 2;
+        while (j < read && (buf[j] == ' ' || buf[j] == '\t' || buf[j] == '\r' || buf[j] == '\n'))
+            ++j;
+        if (j >= read || buf[j] != ':')
+            continue;
+        ++j;
+        while (j < read && (buf[j] == ' ' || buf[j] == '\t' || buf[j] == '\r' || buf[j] == '\n'))
+            ++j;
+        if (j + 4 <= read && memcmp(buf + j, "true", 4) == 0)
+        {
+            *out = 1;
+            found = 1;
+            break;
+        }
+        if (j + 5 <= read && memcmp(buf + j, "false", 5) == 0)
+        {
+            *out = 0;
+            found = 1;
+            break;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, buf);
+    return found;
+}
+
+static int LoadDevMode(const wchar_t *folder)
+{
+    wchar_t path[32768];
+    if (swprintf(path, sizeof(path) / sizeof(path[0]), L"%ls\\PCSettings.json", folder) < 0)
+        return 0;
+    int enabled = 0;
+    if (ReadJsonBool(path, "devMode", &enabled))
+        return enabled;
+    return 0;
+}
+
 static RendererMode LoadRendererMode(const wchar_t *folder)
 {
     wchar_t path[32768];
@@ -925,6 +998,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, in
     wchar_t *filteredArgs = BuildFilteredArgs(p, &consoleMode);
     if (!filteredArgs)
         return 1;
+    if (!consoleMode && LoadDevMode(exe))
+        consoleMode = TRUE;
     const wchar_t *childArgs = consoleMode ? filteredArgs : p;
     static wchar_t gameArgs[4096];
     const GraphicsApi graphicsApi = LoadGraphicsApi(exe);

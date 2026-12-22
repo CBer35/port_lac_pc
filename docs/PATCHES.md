@@ -2027,5 +2027,17 @@ no hacen nada, literalmente están totalmente bug».
 - **Build y entrega**: `run.cmd build LAC` OK (`logs/build_lac_t31.log`: `glue: 35 sources, 1 compiled, 9s`, `recomp-recomp_gen: 97 sources, 2 compiled, 112s`, enlace `164.9 MB, 18s`). `GameAssembly.dll` SHA1 `6eb3b0107657bdc888a038a22f5e59307c8b6073`; `GameAssembly.pdb` SHA1 `0457591b98aaacfd1b77c57e2471fb8a2658b26d`; copiados a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. Como el juego seguía abierto, la DLL anterior bloqueada se renombró a `dist/LosAngelesCrimes-PC/GameAssembly.dll.old_t31`. `LAC.exe` y `PCSettings.json` del usuario sin modificar. **Sin ZIP**.
 - **Validación**: **pendiente de prueba en vivo del usuario** (regla vigente: no lanzar el juego en pruebas propias). Cerrar la partida abierta, abrir `dist/LosAngelesCrimes-PC/LAC.exe` → `COMMUNITY` → `SERVERS` y comprobar que servidores con ping `> 300 ms` o `X` (como `Atari-PvP` o `EXTREMORP_PVPLIVRE`) muestran `JOIN` y permiten conectarse.
 
+## 43. Casilla de modo desarrollador (`-console`) en el lanzador (T32, 2026-12-21)
+
+- **Petición**: «Quiero que le añadas una función a la UI de configuración que se abre al iniciar (LAC.exe) una casilla para activar el modo desarrollador (iniciar usando -console)».
+- **Cambios (`soporte_vulkan/`)**:
+  - `launcher_config.h`/`launcher_config.c`: añadido `int devMode` a `LacConfig` (`0` por defecto), leído/escrito atómicamente como `"devMode": true|false` en `PCSettings.json` (si falta la clave cae a `false`).
+  - `launcher_ui.c`: nueva casilla `IDC_DEV_MODE` (`devModeCheck`) a la derecha de «Pantalla completa al iniciar», traducida en los tres idiomas (`Modo desarrollador (-console)` / `Developer mode (-console)` / `Modo desenvolvedor (-console)`); `ApplyLanguage()` y `LoadIntoControls()`/`ValidateAndSave()` conservan y guardan su estado.
+  - `launcher.c`: añadido `ReadJsonBool()`/`LoadDevMode()`; tras cerrar el menú (o con `-no-menu`/`-direct`), si no se pasó `-console` por argv y `"devMode": true` en `PCSettings.json`, se activa `consoleMode = TRUE` (misma consola en tiempo real con `[unity]`/`[port]`/`[stderr]`/`[estado]`).
+  - Sin cambios en `GameAssembly.dll`, `lac_windowing.dll` ni `UnityPlayer.dll` (`pc_input.cpp` ignora `"devMode"`).
+- **Build y entrega**: `-Wall -Wextra` sin warnings; `test_cfg.exe` `ALL T32 CONFIG TESTS OK` (`logs/build_launcher_t32.log`). `LAC.exe` `231.936 B`, SHA1 `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec`, desplegado en `soporte_vulkan/`, `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`. No se modificó `PCSettings.json` del usuario ni se tocó/regeneró `dist/LosAngelesCrimes-PC.zip` (ya existente de 19:12).
+- **Validación**: **pendiente de prueba en vivo del usuario** (sin lanzar el juego). Abrir `dist/LosAngelesCrimes-PC/LAC.exe`, marcar «Modo desarrollador (-console)», pulsar «Jugar» y comprobar que se abre la consola de registros en tiempo real y queda guardado `"devMode": true` en `PCSettings.json`.
+
+
 
 

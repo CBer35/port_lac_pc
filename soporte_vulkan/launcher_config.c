@@ -54,6 +54,7 @@ void LacConfigDefaults(LacConfig *cfg)
     cfg->width = 1280;
     cfg->height = 720;
     cfg->fullscreen = 0;
+    cfg->devMode = 0;
     cfg->fpsLimit = 60;
     cfg->volume = 1.0;
     cfg->mouseSensitivity = 1.0;
@@ -403,6 +404,8 @@ int LacConfigLoad(const wchar_t *path, LacConfig *cfg)
     }
     if (FindKey(start, end, "fullscreen", &vs, &ve) && ParseBool(vs, ve, &b))
         cfg->fullscreen = b;
+    if (FindKey(start, end, "devMode", &vs, &ve) && ParseBool(vs, ve, &b))
+        cfg->devMode = b;
     if (FindKey(start, end, "fpsLimit", &vs, &ve) && ParseNumber(vs, ve, &num))
         cfg->fpsLimit = ClampInt(num, 0, 1000);
     if (FindKey(start, end, "volume", &vs, &ve) && ParseNumber(vs, ve, &num))
@@ -540,6 +543,7 @@ int LacConfigSave(const wchar_t *path, const LacConfig *cfg)
     BufAppendf(&b, ",\n  \"resolution\": {\n    \"width\": %d,\n    \"height\": %d\n  },\n",
                cfg->width, cfg->height);
     BufAppendf(&b, "  \"fullscreen\": %s,\n", cfg->fullscreen ? "true" : "false");
+    BufAppendf(&b, "  \"devMode\": %s,\n", cfg->devMode ? "true" : "false");
     BufAppendf(&b, "  \"fpsLimit\": %d,\n", cfg->fpsLimit);
     char num[64];
     FormatNumber(cfg->volume, num, sizeof(num));

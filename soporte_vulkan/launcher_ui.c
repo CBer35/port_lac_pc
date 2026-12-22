@@ -25,6 +25,7 @@
 #define IDC_VOLUME 113
 #define IDC_LANGUAGE 114
 #define IDC_QUALITY 115
+#define IDC_DEV_MODE 116
 
 #define CLIENT_W 620
 #define CLIENT_H 708
@@ -45,6 +46,7 @@ typedef struct
     const wchar_t *labelResolution;
     const wchar_t *resolutionHint;
     const wchar_t *fullscreen;
+    const wchar_t *devMode;
     const wchar_t *labelFps;
     const wchar_t *fpsUnlimited;
     const wchar_t *presetCustom;
@@ -101,6 +103,7 @@ static const LangStrings kStrings[LANG_COUNT] = {
         .labelResolution = L"Resolución:",
         .resolutionHint = L"ancho x alto",
         .fullscreen = L"Pantalla completa al iniciar",
+        .devMode = L"Modo desarrollador (-console)",
         .labelFps = L"Límite de FPS:",
         .fpsUnlimited = L"Sin límite",
         .presetCustom = L"Personalizada",
@@ -173,6 +176,7 @@ static const LangStrings kStrings[LANG_COUNT] = {
         .labelResolution = L"Resolution:",
         .resolutionHint = L"width x height",
         .fullscreen = L"Start in fullscreen",
+        .devMode = L"Developer mode (-console)",
         .labelFps = L"FPS limit:",
         .fpsUnlimited = L"Unlimited",
         .presetCustom = L"Custom",
@@ -245,6 +249,7 @@ static const LangStrings kStrings[LANG_COUNT] = {
         .labelResolution = L"Resolução:",
         .resolutionHint = L"largura x altura",
         .fullscreen = L"Iniciar em tela cheia",
+        .devMode = L"Modo desenvolvedor (-console)",
         .labelFps = L"Limite de FPS:",
         .fpsUnlimited = L"Sem limite",
         .presetCustom = L"Personalizada",
@@ -362,6 +367,7 @@ typedef struct
     HWND heightEdit;
     HWND lblResolutionHint;
     HWND fullscreenCheck;
+    HWND devModeCheck;
     HWND lblFps;
     HWND fpsCombo;
     HWND lblVolume;
@@ -955,6 +961,7 @@ static int ValidateAndSave(UiState *ui)
     ui->cfg.width = width;
     ui->cfg.height = height;
     ui->cfg.fullscreen = SendMessageW(ui->fullscreenCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    ui->cfg.devMode = SendMessageW(ui->devModeCheck, BM_GETCHECK, 0, 0) == BST_CHECKED;
     ui->cfg.fpsLimit = fps;
     ui->cfg.volume = volume;
     ui->cfg.mouseSensitivity = sensitivity;
@@ -1019,7 +1026,9 @@ static void CreateControls(UiState *ui)
     SendMessageW(ui->heightEdit, EM_SETLIMITTEXT, 5, 0);
 
     ui->fullscreenCheck = AddCtl(ui, L"BUTTON", s->fullscreen,
-                                 BS_AUTOCHECKBOX | WS_TABSTOP, 148, 220, 320, 20, IDC_FULLSCREEN);
+                                 BS_AUTOCHECKBOX | WS_TABSTOP, 148, 220, 210, 20, IDC_FULLSCREEN);
+    ui->devModeCheck = AddCtl(ui, L"BUTTON", s->devMode,
+                              BS_AUTOCHECKBOX | WS_TABSTOP, 366, 220, 222, 20, IDC_DEV_MODE);
 
     ui->lblFps = AddCtl(ui, L"STATIC", s->labelFps, SS_LEFT, 32, 250, 110, 18, 0);
     ui->fpsCombo = AddCtl(ui, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
@@ -1093,6 +1102,7 @@ static void ApplyLanguage(UiState *ui, int lang)
     SetWindowTextW(ui->lblResolution, s->labelResolution);
     SetWindowTextW(ui->lblResolutionHint, s->resolutionHint);
     SetWindowTextW(ui->fullscreenCheck, s->fullscreen);
+    SetWindowTextW(ui->devModeCheck, s->devMode);
     SetWindowTextW(ui->lblFps, s->labelFps);
     SetWindowTextW(ui->lblVolume, s->labelVolume);
     SetWindowTextW(ui->lblVolumeHint, s->volumeHint);
@@ -1132,6 +1142,8 @@ static void LoadIntoControls(UiState *ui)
     SetResolutionEdits(ui, ui->cfg.width, ui->cfg.height);
     SendMessageW(ui->fullscreenCheck, BM_SETCHECK,
                  ui->cfg.fullscreen ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(ui->devModeCheck, BM_SETCHECK,
+                 ui->cfg.devMode ? BST_CHECKED : BST_UNCHECKED, 0);
     RebuildFpsCombo(ui, ui->cfg.fpsLimit);
 
     wchar_t buf[64];

@@ -17,6 +17,7 @@ typedef struct
     int width;
     int height;
     int fullscreen;
+    int devMode;
     int fpsLimit;
     double volume;
     double mouseSensitivity;

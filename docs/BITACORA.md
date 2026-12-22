@@ -1567,3 +1567,10 @@ Formato: fecha/hora (WSL, -04) — hecho — evidencia/resultado.
 - **Cambio**: parche reproducible `UnityRecomp/tools/patch_server_list.py` (`--check` OK) poniendo ambos `SetActive` a `1`. Se mantienen `Password..`, `UPDATE` (versión distinta), límite de jugadores llenos y colores/textos de ping.
 - **Build y entrega**: `run.cmd build LAC` OK (`logs/build_lac_t31.log`: `glue: 35 sources, 1 compiled`, `recomp-recomp_gen: 97 sources, 2 compiled, 112s`, enlace `164.9 MB, 18s`). `GameAssembly.dll` SHA1 `6eb3b0107657bdc888a038a22f5e59307c8b6073`, PDB SHA1 `0457591b98aaacfd1b77c57e2471fb8a2658b26d`; desplegados en `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/` (DLL bloqueada movida a `GameAssembly.dll.old_t31`). **Sin ZIP**.
 - **Validación**: pendiente de prueba en vivo del usuario (no se lanzó el juego). Documentado en los 6 archivos y sincronizado en `port_lac_pc_repo`.
+
+## 2026-12-21 — Sesión 26: T32 casilla de modo desarrollador (`-console`) en `LAC.exe`
+
+- **Petición**: añadir en la UI de configuración de `LAC.exe` una casilla para activar el modo desarrollador (`-console`).
+- **Cambios (`soporte_vulkan/`)**: `LacConfig.devMode` en `launcher_config.h/c` (`"devMode": true|false`, default `false`); casilla `IDC_DEV_MODE` en `launcher_ui.c` junto a pantalla completa, traducida a `es`/`en`/`pt`; `ReadJsonBool`/`LoadDevMode` en `launcher.c` para activar `consoleMode = TRUE` cuando `"devMode": true`.
+- **Build y entrega**: `-Wall -Wextra` sin warnings, `test_cfg.exe` `ALL T32 CONFIG TESTS OK` (`logs/build_launcher_t32.log`). `LAC.exe` 231.936 B SHA1 `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec` copiado a `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/` (sin tocar `PCSettings.json` ni el ZIP existente).
+- **Validación**: pendiente de prueba en vivo del usuario. Documentado en los 6 archivos y sincronizado en `port_lac_pc_repo`.

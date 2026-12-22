@@ -489,3 +489,17 @@ vuelve a copiar el player desde la plantilla de Unity.
   `0457591b98aaacfd1b77c57e2471fb8a2658b26d`; `logs/build_lac_t31.log`). La DLL
   anterior en uso quedó como `GameAssembly.dll.old_t31`. **Sin ZIP**.
 - Detalle en `docs/PATCHES.md` §42 y `docs/AGENT_HANDOFF.md` §4y.
+
+## Modo desarrollador (`-console`) en el menú (T32, 2026-12-21, pendiente de prueba)
+
+- La UI de configuración de `LAC.exe` añade la casilla **Modo desarrollador
+  (`-console`)** (`IDC_DEV_MODE`, multiidioma `es`/`en`/`pt`), junto a «Pantalla
+  completa al iniciar».
+- Se guarda como `"devMode": true|false` en `PCSettings.json` (por defecto
+  `false`). Cuando está activa, `LAC.exe` arranca en modo `-console` mostrando
+  la consola de logs en tiempo real (`[unity]`, `[port]`, `[stderr]`,
+  `[estado]`).
+- `LAC.exe`: `231.936 B`, SHA1 `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec`
+  (`-Wall -Wextra` sin warnings; `test_cfg.exe` OK; desplegado en
+  `dist/LosAngelesCrimes-PC/` y `UnityRecomp/run/LAC/`). Detalle en
+  `docs/PATCHES.md` §43 y `docs/AGENT_HANDOFF.md` §4z.

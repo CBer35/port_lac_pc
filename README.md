@@ -111,6 +111,15 @@ otra persona pueda continuar el trabajo.
   `0457591b98aaacfd1b77c57e2471fb8a2658b26d` en `dist/LosAngelesCrimes-PC/` y
   `UnityRecomp/run/LAC/`; **sin ZIP**. Detalle en `docs/PATCHES.md` §42 y
   `docs/AGENT_HANDOFF.md` §4y.
+- **T32 (2026-12-21, pendiente de prueba en vivo del usuario)**: casilla **Modo
+  desarrollador (`-console`)** en la UI de configuración de `LAC.exe`
+  (`soporte_vulkan/launcher_config.h/c`, `launcher_ui.c`, `launcher.c`),
+  traducida a `es`/`en`/`pt` y guardada como `"devMode": true|false` en
+  `PCSettings.json`. Al activarla, el lanzador abre la consola de registros en
+  tiempo real igual que `-console`. `LAC.exe` `231.936 B` SHA1
+  `ed97fc650e226ee079a2e77cdf7e4aa6cf3bedec` en `dist/LosAngelesCrimes-PC/` y
+  `UnityRecomp/run/LAC/`. Detalle en `docs/PATCHES.md` §43 y
+  `docs/AGENT_HANDOFF.md` §4z.
 - **T22 (probado en vivo el 2026-12-20)**: selector de renderizador con
   `"graphicsApi"` en `PCSettings.json` o `LAC_GRAPHICS_API` (`gles`, `vulkan`,
   `d3d11`, `d3d12`, `glcore`, `auto`). Se probaron todos en la Intel HD 620:
